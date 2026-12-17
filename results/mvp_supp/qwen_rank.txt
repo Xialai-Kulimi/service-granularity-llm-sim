@@ -1,0 +1,15 @@
+60 55
+success k 0.29 0.035 55
+success I_pi 0.18 0.198 55
+success C_cross 0.56 0.004 24
+success cross KW 9.63 0.022 {'G2': np.float64(0.38), 'G3': np.float64(0.67), 'G3b': np.float64(0.29), 'G6': np.float64(0.71)}
+success team KW 15.68 0.001 {'G2': np.float64(0.79), 'G3': np.float64(0.5), 'G3b': np.float64(0.58), 'G6': np.float64(0.27)}
+success total KW 2.24 0.523 {'G2': np.float64(0.62), 'G3': np.float64(0.58), 'G3b': np.float64(0.38), 'G6': np.float64(0.46)}
+success G3 vs G3b 0.67 0.29 0.035
+all k 0.33 0.011 60
+all I_pi 0.21 0.11 60
+all C_cross 0.56 0.004 24
+all cross KW 12.81 0.005 {'G2': np.float64(0.33), 'G3': np.float64(0.75), 'G3b': np.float64(0.33), 'G6': np.float64(0.67)}
+all team KW 14.42 0.002 {'G2': np.float64(0.75), 'G3': np.float64(0.5), 'G3b': np.float64(0.58), 'G6': np.float64(0.29)}
+all total KW 2.76 0.431 {'G2': np.float64(0.58), 'G3': np.float64(0.58), 'G3b': np.float64(0.42), 'G6': np.float64(0.42)}
+all G3 vs G3b 0.75 0.33 0.026

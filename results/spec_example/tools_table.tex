@@ -1,0 +1,15 @@
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+工具 & 說明（給模型的原文） \\
+\midrule
+\texttt{read\_file} & 讀一個你有權限看的檔案全文。（參數：path） \\
+\texttt{search} & 在你有權限讀的檔案中搜尋一段文字（不分大小寫），回傳檔名、行號與該行內容。（參數：text） \\
+\texttt{edit\_file} & 把自己檔案中唯一出現的一段文字 old\_text 換成 new\_text。（參數：path、old\_text、new\_text） \\
+\texttt{read\_contract} & 讀某個其他服務目前公開的合約（OpenAPI＋AsyncAPI）。（參數：service） \\
+\texttt{publish\_contract} & 依你服務目前的程式碼重新產生並發布對外合約。（參數：無參數） \\
+\texttt{write\_file} & 用 content 覆寫（或新建）自己區塊的一個檔案。（參數：path、content） \\
+\texttt{send\_message} & 發訊息。channel=team 給同服務隊友；channel=cross 給其他服務的人。to 是代號或 all。（參數：channel、to、kind、text） \\
+\texttt{run\_tests} & 在目前的程式碼上跑既有購票流程的回歸測試。（參數：無參數） \\
+\texttt{done} & 這一階段你的部分已完成（或在等別人）。結束回合，有新訊息時會再叫你。（參數：summary） \\
+\bottomrule
+\end{tabularx}

@@ -1,0 +1,1509 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage{fontspec}
+\usepackage[CJKmath=true]{xeCJK}
+\setmainfont{Times New Roman}
+\setCJKmainfont[BoldFont={Heiti TC Medium}]{Songti TC}
+\setCJKsansfont{Heiti TC}
+\setCJKmonofont{Heiti TC}
+\xeCJKsetup{CJKecglue={\hskip 0.15em plus 0.05em minus 0.05em}}
+
+\usepackage[margin=1.65cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{multirow}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,shapes.geometric,calc}
+\usepackage[round]{natbib}
+\usepackage[hidelinks,hypertexnames=false]{hyperref}
+
+\graphicspath{{../results/}}
+
+\renewcommand{\abstractname}{摘要}
+\renewcommand{\refname}{參考文獻}
+\renewcommand{\figurename}{圖}
+\renewcommand{\tablename}{表}
+\renewcommand{\contentsname}{目錄}
+\renewcommand{\appendixname}{附錄}
+
+\newcommand{\todo}[1]{\textcolor{red}{\textbf{[TODO: #1]}}}
+\newcommand{\ccross}{C_{\text{cross}}}
+\newcommand{\cintra}{C_{\text{intra}}}
+
+\setcounter{tocdepth}{1}
+\linespread{1.0}
+\setlength{\parskip}{1pt}
+\setlength{\intextsep}{4pt}
+\setlength{\textfloatsep}{5pt}
+\setlength{\abovecaptionskip}{2pt}
+\setlength{\belowcaptionskip}{1pt}
+\setlength{\emergencystretch}{2em}
+
+\makeatletter
+\def\@listi{\leftmargin\leftmargini \parsep 0pt \topsep 1.5pt \itemsep 0.5pt}
+\makeatother
+
+\begin{document}
+
+% ==================== 標題頁 ====================
+\begin{titlepage}
+\centering
+\vspace*{3.5cm}
+{\LARGE\bfseries 服務粒度對跨團隊與團隊內溝通的影響——\par}
+\vspace{0.4cm}
+{\Large\bfseries 以 LLM 多代理人模擬微服務 API 演進\par}
+\vspace{2.5cm}
+
+{\large
+\begin{tabular}{rl}
+課程： & 服務導向企業系統管理 \\
+作者： & 曹禕中（M11509117） \\
+日期： & \today \\
+\end{tabular}
+\par}
+
+\vfill
+{\small\color{gray} 對外發布版（僅收錄已完成且有結果的部分）\par}
+\vspace*{1cm}
+\end{titlepage}
+
+% ==================== 1. 摘要 ====================
+\section*{摘要}
+\addcontentsline{toc}{section}{摘要}
+
+微服務架構中，「服務應切多細」決定了團隊之間有多少邊界需要溝通，但這個決策目前多半憑經驗判斷，缺乏可在設計階段事前估算的量化依據。本研究以探索性研究設計回答兩個問題：在開發人數固定時，服務粒度如何影響跨團隊與團隊內的溝通量？從依賴圖算出的理論指標能否事前預測這些溝通量？研究分為兩層。理論層以售票系統 6 個業務區塊的依賴圖定義靜態介面大小 $I(\pi)$、跨團隊變更成本 $\ccross$ 與團隊內協調成本 $\cintra$，並窮舉全部 203 種切法。實測層建置固定程式碼、僅切換服務邊界的 LLM 多代理人模擬平台（模型 \texttt{ornith-1.5-35b-a3b}），以 6 種切法（2 個服務 3 種、3 個服務 2 種、6 個服務 1 種）與 5 個取自 \citet{lercher2024} 業界訪談挑戰的演進情境進行實驗（每格 $N=3$，共 90 次；另以 18 次消融實驗檢視平台機制）。溝通量以同情境內的排名百分位比較。結果顯示：(1) 服務數不能預測跨團隊溝通量（$\rho=0.02$），服務數相同、只換邊界的切法之間差距反而較大（G2 對 G2b，$p=0.039$；G3 對 G3b，$p=0.051$）；(2) 整套系統的靜態介面大小 $I(\pi)$ 也不能預測（$\rho=-0.07$）；(3) 針對單次變更、寫程式前就能算出的 $\ccross$ 能預測：在 $\ccross$ 隨切法改變的情境內 $\rho=0.53$（$p=0.005$），第二個模型的結果相近；但在未宣告的 API 破壞情境中，$\ccross$ 改變而實測不變。團隊內溝通量隨每服務人數改變；總溝通量是否隨切法改變，只看成功 run 與納入失敗 run 的結果不一致；任務成功率在切法間無差異。由於每格樣本數小、未做多重比較校正，以上結果皆屬探索性。
+
+\tableofcontents
+\vspace{0.5cm}
+
+% ==================== 2. 緒論 ====================
+\section{緒論}
+
+本章說明本研究的問題意識、研究問題與貢獻。
+
+\subsection{研究動機}
+
+在微服務架構（microservices）與服務導向架構（SOA）的實務開發中，「服務要切多細（service granularity）」是一項影響深遠的設計決策。\citet{lercher2024} 訪談 17 位業界開發者後指出，微服務 API 演進最大的困難往往不在技術實作本身，而在團隊之間的溝通與協調：例如變更對下游的影響難以事前評估、提供方不知道究竟有哪些消費者、團隊依賴非正式溝通管道，以及大型組織中經過層級轉述所導致的資訊失真。
+
+從組織與系統結構的關係來看，服務邊界一旦劃定，便決定了哪些相依關係屬於團隊內部協調、哪些必須跨越服務邊界透過公開介面文件與跨團隊訊息處理。然而，架構師在設計初期決定服務粒度時，多半只能憑經驗判斷，缺乏一套可以在寫程式之前就從系統依賴結構直接計算溝通成本的量化方法；既有的模擬或實證研究，也較少在固定業務邏輯與固定開發人數的前提下，單獨操弄「服務邊界」並量測實際產生的溝通量。本研究即旨在填補此一缺口：一方面提出可事前計算的理論指標，另一方面以 context 互相隔離的大型語言模型（LLM）多代理人模擬平台進行受控實驗，檢驗該指標究竟準不準、哪裡不準，以及背後的原因。
+
+\subsection{研究問題}
+
+本研究採探索性研究設計，不預先提出待驗證的假設，而是設計一套理論與實測並行的方法來回答以下兩個研究問題：
+\begin{itemize}
+    \item \textbf{RQ1}：在開發人數固定的前提下，服務粒度（切成幾個服務，以及邊界切在哪裡）如何影響\textbf{跨團隊}與\textbf{團隊內}的溝通量？
+    \item \textbf{RQ2}：從系統依賴圖算出來的理論指標，能多準確地\textbf{事前預測}實際的溝通量？在哪些變更上會失準？
+\end{itemize}
+本文對所有執行過的分析一律報告結果，包含未達顯著的部分。
+
+\subsection{研究貢獻}
+
+\begin{enumerate}
+    \item \textbf{可在設計階段計算的溝通成本指標}：從系統依賴圖與服務切法推導靜態介面資訊量 $I(\pi)$ 及動態變更成本 $\ccross$、$\cintra$，可拆解到每一條服務邊界，並可窮舉全部切法做取捨分析。
+    \item \textbf{可重現的隔離式多代理人模擬平台}：以傳輸抽象將業務程式碼與服務邊界解耦，在固定程式碼與開發人數下切換服務切法，結合自動產生的 OpenAPI／AsyncAPI 合約與隱藏整合測試，分別記錄跨團隊與團隊內的溝通量。
+    \item \textbf{粒度效應與指標預測力的實測結果}：在開發人數固定時，服務數與靜態介面大小 $I(\pi)$ 這兩個系統層級指標都預測不了跨團隊溝通量，服務數相同、只換邊界的切法之間差距反而較大；針對單次變更計算的 $\ccross$ 能預測跨團隊溝通量的排序，但在未宣告的 API 破壞中失準。
+\end{enumerate}
+
+% ==================== 3. 相關研究 ====================
+\section{相關研究}
+
+本章回顧與本研究相關的五大研究脈絡，包含服務導向架構與粒度決策、組織結構與系統結構的鏡像關係、微服務 API 演進的實務溝通挑戰、模組化耦合度量，以及 LLM 多代理人軟體團隊模擬，最後歸納現有文獻的研究缺口。
+
+\subsection{服務導向架構與服務粒度}\label{sec:granularity}
+
+服務導向架構（SOA）旨在透過鬆散耦合的服務封裝業務能力，以提升系統重用性與應變速度，並為組織帶來經濟潛力 \citep{p1_jmis2014}。 在服務設計過程中，「粒度（granularity）」決定了每個服務承載多少職責與對外暴露多少介面。服務切得過粗，單體式邏輯內部耦合緊密且難以獨立部署；切得過細，則會增加服務間網路呼叫與介面協調的負擔。過去針對 SOA 設計品質的研究，主要聚焦於以設計期結構度量（例如服務內聚與耦合）來評估系統的可維護性（maintainability） \citep{perepletchikov2007,perepletchikov2011}。然而，這些研究多將焦點置於程式碼層級的修改難易度與理解成本，較少直接將「不同切法如何改變多團隊在介面變更時的溝通成本」納入單一可比較的模型中。所以本研究需要建立一個直接連結服務粒度與團隊溝通邊界的量化框架。
+
+\paragraph{服務粒度的定義}
+微服務粒度目前沒有統一的定義。\citet{verarivera2021} 系統性回顧 29 篇粒度研究後指出，此領域尚無標準定義；既有的粒度度量多針對產品本身（耦合、內聚、複雜度、執行效能），只有少數針對開發團隊與開發流程。\citet{hassan2020} 的系統性文獻對應研究則把粒度問題表述為以\textbf{服務邊界}為基本單位的決策：粒度調整就是「把多個服務合併進同一個邊界」或「把一個服務拆成多個邊界」，而設計的解空間同時隨「使用的服務數量」與「服務之間的互動模式」改變；該文也指出，服務數量過多會增加服務之間執行期的訊息交換，提高網路通訊成本（此處的「溝通」指系統執行時的訊息，而非開發團隊之間的溝通）。業界訪談同樣顯示，「找到正確的切法（service cut）」是遷移到微服務時的主要技術挑戰之一 \citep{fritzsch2019}。
+
+依循 \citet{hassan2020}，本研究將一套系統的\textbf{服務粒度}定義為其服務切法 $\pi$（下一章的理論模型將 $\pi$ 形式化為業務區塊的分割），並區分兩個面向：
+\begin{enumerate}
+    \item \textbf{服務數量} $k$：系統切成幾個服務；
+    \item \textbf{邊界位置}：在服務數量相同時，哪些業務區塊被分在同一個服務、哪些相依關係因而跨越服務邊界。
+\end{enumerate}
+多數粒度討論只談第一個面向（切粗或切細）。本研究的實驗同時操弄兩者：G2、G3、G6 改變服務數量，G3 與 G3b 則固定服務數量、只改變邊界位置。因此，本文所稱「切法的影響」即是粒度第二個面向的影響，仍屬於服務粒度問題的一部分。
+
+\subsection{Conway 定律、鏡像假說與社會技術一致性}
+
+系統架構與人類溝通結構之間的關聯最早由 \citet{conway1968} 提出，亦即所謂的 Conway 定律：設計系統的組織，最終產出的系統設計會複製該組織的溝通結構。後續管理與軟體工程文獻將此概念發展為「鏡像假說（mirroring hypothesis）」：\citet{colfer2016} 系統性回顧了鏡像假說的理論、實證與例外案例，探討技術模組邊界與組織團隊邊界在多數情況下呈現對應關係，但在特定治理與資訊流通條件下亦可能出現「部分鏡像」或打破鏡像的情形。
+
+在軟體工程實證研究方面，\citet{herbsleb2003} 針對全球分散式軟體開發的研究顯示，跨地點開發的工作項目需要明顯更長的完成時間，且溝通延遲與缺乏非正式接觸會放大協調困難。進一步地，\citet{cataldo2008} 提出「社會技術一致性（socio-technical congruence）」，指出當軟體模組間的技術依賴關係與開發團隊實際進行的溝通協調模式一致時，任務完成效率會顯著提升。這群文獻確立了「依賴邊界即溝通需求」的理論基礎，然而在真實軟體專案中，往往難以獨立操弄技術邊界而不改變團隊人數或程式邏輯。所以本研究採用「固定程式碼與人數、僅切換服務邊界」的受控模擬，以分離邊界本身的效應。
+
+\subsection{微服務 API 演進與實務溝通挑戰}
+
+當系統演進至微服務架構，各服務由獨立團隊維護，API 的跨團隊變更便成為日常常態。\citet{lercher2024} 透過訪談 17 位業界軟體工程師與架構師，整理出微服務 API 演進的六項策略與六大挑戰（該文 Table 3 與 Table 4）。其訪談結果顯示，開發者在執行 API 演進時面臨的關鍵痛點多屬於人際與溝通層面，包括：程式碼修改意外影響對外 API（S1a）、理解被呼叫端 API 的變更意圖需要額外心力（S1b）、消費者過度依賴向後相容而不願配合升級（S2）、提供方不知消費者是誰（S3a）、過度仰賴非正式溝通管道（S3b）、層級轉述造成溝通失真（S3c）、舊版 API 維護與技術債（S4a、S4b）、外部合作夥伴或政府服務不願配合修改（S5），以及事件驅動架構下的 schema 演進容易被忽略（S6）。
+
+\citet{lercher2024} 提供了極具生態效度的質性架構，但其訪談設計無法控制系統規模、團隊配置與變更內容，因此無法回答「同一套業務系統若採用不同的服務切法，這些溝通挑戰的嚴重程度會如何變化」。所以本研究直接採用 \citet{lercher2024} 歸納的挑戰作為實驗情境來源，並將其質性發現延伸為可重複量測的定量模擬。
+
+\subsection{模組化與結構耦合度量}
+
+在軟體設計理論中，\citet{parnas1972} 提出著名的「資訊隱藏（information hiding）」準則，主張模組化的切分標準不應只是執行流程步驟，而應將「可能變動的設計決策」封裝在模組邊界之內，使單一決策變更時不必牽動其他模組。此一思想正是本研究界定邊界元素集合 $X_\pi$ 的核心依據：只有跨越服務邊界的依賴才需要對外揭露並於變更時溝通。在系統結構視覺化與分析方面，\citet{baldwin2000} 透過設計結構矩陣（Design Structure Matrix, DSM）描繪模組間的依賴與選擇權價值，\citet{maccormack2006} 亦以 DSM 度量複合軟體設計的模組化程度。
+
+在服務導向系統的具體度量指標上，\citet{perepletchikov2007} 提出針對服務導向設計的耦合度量指標以預測可維護性，後續 \citet{perepletchikov2011} 更以控制實驗驗證耦合程度確會影響系統維護績效。本研究延續此一「在設計階段以結構指標預測後續維護成本」的路線，將耦合對象從靜態的類別／服務依賴進一步細化為操作與欄位層級的介面單位，並區分跨團隊通知（$\ccross$）與團隊內協調（$\cintra$）。
+
+\subsection{LLM 多代理人模擬軟體團隊}
+
+近年大型語言模型已能透過角色扮演與工具呼叫模擬多團隊軟體開發流程。例如 ChatDev \citep{qian2024} 與 MetaGPT \citep{hong2024} 皆以多個分工明確的 LLM 代理人（如產品經理、架構師、工程師、測試員）透過結構化訊息或文件協作完成軟體開發任務，驗證了以 LLM 多代理人模擬軟體工程流程的可行性。同時，在微服務研究領域，\citet{zhou2018} 建置的 TrainTicket 基準系統常被用於測試真實微服務的故障診斷與架構分析，顯示具體多服務領域基準的重要性。
+
+然而，ChatDev 與 MetaGPT 著重於提升「從零生成軟體」的成功率與程式品質，代理人之間通常能透過共享狀態或固定瀑布流程協作，並非設計用來測量「當團隊因服務邊界而被迫資訊隔離時，API 演進會付出多少溝通代價」。所以本研究自行建置具備嚴格 context 隔離、公開合約機制與雙頻道記錄的多代理人模擬平台，並於未來工作中保留將指標遷移至如 TrainTicket 等真實系統的擴充路徑。
+
+\subsection{文獻比較與研究缺口}
+
+表~\ref{tab:lit_gap} 比較上述代表性研究與本研究之定位。整體而言，既有文獻各自解決了「組織與技術邊界為何相關」（Conway、鏡像假說、社會技術一致性）、「實務上 API 演進痛點在哪裡」（Lercher et al.）、「如何用結構指標預測維護成本」（Parnas、Perepletchikov et al.）以及「LLM 能否模擬軟體團隊」（ChatDev、MetaGPT），但尚缺乏在\textbf{固定業務程式碼與固定開發人數}下，把「依賴圖分割（理論公式）」與「受隔離團隊的實際溝通量（受控模擬）」直接接軌的研究。
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{相關研究定位比較與本研究切入缺口}
+\label{tab:lit_gap}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.3cm} >{\raggedright\arraybackslash}p{3.0cm} >{\raggedright\arraybackslash}p{3.8cm} X}
+\toprule
+研究脈絡 & 代表文獻 & 主要方法／指標 & 與本研究之差異及缺口 \\
+\midrule
+SOA 經濟與耦合度量 & \citet{p1_jmis2014}；\citet{perepletchikov2007,perepletchikov2011} & 設計期結構耦合度量、控制實驗測可維護性 & 量測程式碼修改難度，未直接區分跨團隊與團隊內溝通成本。 \\
+組織鏡像與一致性 & \citet{conway1968}；\citet{colfer2016}；\citet{cataldo2008} & 實證觀察技術依賴與組織溝通一致性 & 難以在真實專案中固定程式與人數、單獨操弄服務邊界。 \\
+微服務 API 演進 & \citet{lercher2024} & 17 位開發者深度訪談（歸納 6 策略、6 挑戰） & 質性洞察缺乏可量化比較不同切法的受控實驗平台。 \\
+LLM 多代理人開發 & \citet{qian2024}；\citet{hong2024} & 多角色 LLM 協作生成軟體 & 目標為最大化生成品質，未針對資訊隔離與溝通邊界進行操弄。 \\
+\textbf{本研究} & \textbf{隔離式多代理人模擬平台} & \textbf{依賴圖指標（$I(\pi), \ccross, \cintra$）＋隔離式模擬} & \textbf{固定程式與人數，接軌設計期理論預測與多代理人實測溝通量。} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ==================== 4. 理論模型 ====================
+\section{理論模型}
+
+本章回答「如何把服務粒度這個設計決策，從經驗判斷轉化為可在寫程式前計算的數學模型」，並展示窮舉所有 203 種服務切法後的理論層分析結果。
+
+\subsection{系統抽象與介面單位}
+
+本研究將一個微服務系統抽象為一組固定的業務區塊與其依賴關係。每個符號首次出現的白話說明如下（亦彙整於附錄表~\ref{tab:symbols}）：
+\begin{itemize}
+    \item $B = \{M, E, S, O, P, N\}$：系統中可自由分組的 6 個業務區塊集合，分別代表會員（M）、活動（E）、座位（S）、訂單（O）、金流（P）與通知（N）。每個區塊固定由一位開發者負責，無論服務如何切分都不改變。
+    \item $\text{FE}$ 與 $\text{GOV}$：兩個位置固定的外部節點，分別代表前端（FE，固定自成獨立團隊）與外部政府電子發票平台（GOV，為外部系統而非本組織開發者）。
+    \item $X$：介面元素（interface element）集合，代表跨區塊溝通時需要理解的最小資訊單位。在領域規格中分為兩類：(1) \textbf{操作（operation）}，包含每個 REST API 端點或非同步事件，代表一個「行為」單位；(2) \textbf{相異欄位（field）}，屬於某個資料結構（schema）。共用型別（例如所有請求都帶的 \texttt{Ctx} 與 \texttt{UserRef}）只定義與計算一次，避免重複膨脹。本研究售票系統共定義 17 個操作與 15 個 schema（合計 39 個相異欄位），故 $|X| = 56$。
+    \item $\text{own}(x) \in B \cup \{\text{GOV}\}$：元素 $x$ 的擁有者，即負責定義與修改該介面元素的區塊（或外部系統）。
+    \item $U \subseteq (B \cup \{\text{FE}\}) \times X$：使用關係集合。若 $(b, x) \in U$，代表區塊 $b$（或前端 FE）呼叫了操作 $x$，或呼叫了某個會引用到欄位 $x$（含巢狀引用）的操作，因此必須理解 $x$ 的規格。
+    \item $\pi$：一種服務切法（partition），將 6 個業務區塊 $B$ 劃分為 $k$ 個互斥且非空的服務群組（$1 \le k \le 6$），並以 $\pi(b)$ 表示區塊 $b$ 所屬的服務編號；其中 FE 與 GOV 永遠各自獨立於所有 $B$ 的服務之外。
+\end{itemize}
+
+依據領域規格定義，系統內的核心依賴流向如下：訂單（O）透過 REST 呼叫會員（M，驗證與讀取資料）、活動（E，取得票種與票價）、座位（S，鎖座與釋放）及金流（P，扣款與退款）；金流（P）呼叫外部系統 GOV 開立電子發票，並透過事件 \texttt{p.payment\_completed} 回傳付款結果給 O；通知（N）訂閱 O 的訂單事件（\texttt{o.order\_created}、\texttt{o.order\_paid}）並透過 REST 讀取 M 的電子郵件；座位（S）呼叫 E 取得場館座位配置；前端（FE）則呼叫 M、E、S、O、N 所提供的對外端點。
+
+\subsection{靜態指標：完整介面文件需描述多少元素}
+
+依 \citet{parnas1972} 的資訊隱藏原則，只有跨越服務邊界、被「其他服務」使用的介面元素才必須寫進公開的 API 合約文件（OpenAPI／AsyncAPI）中；同一服務內部的區塊互相呼叫，可透過內部程式碼理解，不構成對外邊界暴露。因此，在切法 $\pi$ 下的\textbf{邊界元素集合} $X_\pi$ 定義為：
+\begin{equation}
+X_\pi = \{\, x \in X \mid \exists\, (b, x) \in U,\ \pi(b) \neq \pi(\text{own}(x)) \,\}
+\end{equation}
+\textbf{靜態介面資訊量} $I(\pi)$ 則定義為邊界元素集合的大小：
+\begin{equation}
+I(\pi) = |X_\pi|
+\end{equation}
+白話而言，$I(\pi)$ 衡量的是「在此服務切法下，整套系統的公開 API 文件總共必須描述多少個介面單位」。
+
+\subsection{動態指標：一次演進變更要溝通多少事}
+
+實務開發中，開發者並非每次都重讀整份系統文件，而是在某個需求變更 $r$ 發生時進行協調。令 $\Delta(r)$ 表示需求變更 $r$ 所新增或修改的一組介面元素集合（若為新增欄位 \texttt{Schema.+field}，則沿用該 schema 既有欄位的使用者集合）。據此定義兩個動態指標：
+
+\paragraph{跨團隊變更成本 $\ccross(r, \pi)$}
+代表針對被改動的每個元素 $x \in \Delta(r)$，共有幾個「不同的外部服務」使用了它而必須接受跨團隊通知：
+\begin{equation}
+\ccross(r, \pi) = \sum_{x \in \Delta(r)} \big|\{\, \pi(b) \mid (b, x) \in U,\ b \neq \text{own}(x),\ \pi(b) \neq \pi(\text{own}(x)) \,\}\big|
+\end{equation}
+注意此處對「外部使用服務」取集合基數，亦即若同一外部服務內有兩個區塊同時用到同一個改動元素，對外僅算通知該服務團隊一次。
+
+\paragraph{團隊內協調成本 $\cintra(r, \pi)$}
+代表與元素擁有者位於\textbf{同一個服務}內、且有使用該元素而需在團隊內部協調的隊友區塊人數：
+\begin{equation}
+\cintra(r, \pi) = \sum_{x \in \Delta(r)} \big|\{\, b \neq \text{own}(x) \mid (b, x) \in U,\ \pi(b) = \pi(\text{own}(x)) \,\}\big|
+\end{equation}
+
+\paragraph{預測總溝通成本 $\hat{C}(r, \pi)$}
+將跨團隊與團隊內成本透過權重係數 $\alpha$ 與 $\beta$ 線性結合：
+\begin{equation}
+\hat{C}(r, \pi) = \alpha \cdot \ccross(r, \pi) + \beta \cdot \cintra(r, \pi)
+\end{equation}
+其中 $\alpha$ 代表「每多一個需通知的外部服務所增加的實測溝通量」，$\beta$ 代表「每多一位需協調的同服務隊友所增加的實測溝通量」。這兩個參數並非主觀設定，而是由後續實測實驗資料進行迴歸估計（見第~\ref{sec:rq2} 節）。
+
+\paragraph{逐步計算範例（S0：伺服器 CPU 溫度需求）}
+以實驗中的基準情境 S0 為例，產品經理要求在購票訂單摘要顯示座位服務主機的 CPU 溫度，資料流為 $\text{S} \to \text{O} \to \text{FE}$，變更元素集合 $\Delta(\text{S0}) = \{\texttt{SeatLock.+server\_temp}, \texttt{Order.+server\_temp}\}$。其中 \texttt{SeatLock} 擁有者為 S、外部／內部使用者為 O；\texttt{Order} 擁有者為 O、使用者為 FE（因 FE 永遠獨立，O 對 FE 恆為跨團隊）。因此在不同切法下的理論成本如表~\ref{tab:s0_example} 所示：在 G6 或 G3 中，S 與 O 分屬不同服務，故 S 改動 \texttt{SeatLock} 需跨團隊通知 O（$+1$），O 改動 \texttt{Order} 需跨團隊通知 FE（$+1$），合計 $\ccross=2, \cintra=0$；而在 G2 與 G3b 中，S 與 O 被劃歸同一服務，S 與 O 的協調轉為團隊內成本（$\cintra=1$），跨團隊僅剩 O 通知 FE（$\ccross=1$）。
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{情境 S0（新增 \texttt{server\_temp}）於不同切法下的理論成本逐步拆解}
+\label{tab:s0_example}
+\begin{tabular}{l l c c l}
+\toprule
+切法 & 服務分組 & $\ccross$ & $\cintra$ & 拆解說明 \\
+\midrule
+G6 & \texttt{\{M\}\{E\}\{S\}\{O\}\{P\}\{N\}} & 2 & 0 & S$\to$O（跨團隊）、O$\to$FE（跨團隊） \\
+G3 & \texttt{\{MN\}\{ES\}\{OP\}} & 2 & 0 & S 與 O 仍分屬 ES 與 OP 兩不同服務 \\
+G3b & \texttt{\{MN\}\{EP\}\{SO\}} & 1 & 1 & S$\to$O 轉為 SO 服務內協調；僅 O$\to$FE 跨團隊 \\
+G2 & \texttt{\{MEN\}\{SOP\}} & 1 & 1 & S$\to$O 轉為 SOP 服務內協調；僅 O$\to$FE 跨團隊 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{模型的可解釋性}
+
+此理論模型具備三個可解釋特性：(1) \textbf{可加總與可拆解性}：$\ccross$ 是每個「變更元素 $\times$ 使用服務」邊界的加總，可直接追蹤哪一條服務邊界貢獻了最多跨團隊溝通。例如在理論情境 S3a（修改共用欄位 \texttt{Ctx.locale}）於 G6 切法下，$\ccross=4$ 可明確拆解為 M$\to$FE（1）、M$\to$N（1）、M$\to$O（1）與 M$\to$S（1）四條邊界；(2) \textbf{參數具實體意義}：權重比值 $\alpha/\beta$ 直接對應「跨團隊溝通一次相當於團隊內溝通幾次」；(3) \textbf{失準可事前歸因}：上述公式僅能捕捉公開介面的「結構」定義（操作名稱與欄位），無法感知相同欄位或操作內部的「語意／行為」變化，因此可以事先指出：行為變更是此指標最可能失準之處（實測結果見第~\ref{sec:rq2_resid} 節）。
+
+\subsection{203 種切法窮舉與理論層結果}
+
+對於 6 個業務區塊，所有可能的集合分割數（partition）為第 6 個貝爾數（Bell number）$B_6 = 203$。透過理論層分析腳本（\texttt{scripts/theory\_report.py}），本研究以 9 組演進變更（取自 \citet{lercher2024} 的各項挑戰，見附錄表~\ref{tab:theory_cells}；其中 5 組用於第~\ref{sec:design} 章的模擬實驗）作為工作量，窮舉計算全部 203 種切法的 $I(\pi)$、$\ccross$ 與 $\cintra$。表~\ref{tab:theory_named} 列出本研究所選定的六種實驗切法之理論值，表~\ref{tab:theory_k_extremes} 與表~\ref{tab:theory_balanced} 則分別比較同服務數 $k$ 的極值與團隊人數平衡時的最佳／最差切法。
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{實測選用之六種服務切法理論指標（彙總 9 個標準情境工作量）}
+\label{tab:theory_named}
+\begin{tabular}{l l c c c c}
+\toprule
+切法名稱 & 分組結構 & 服務數 $k$ & 靜態資訊量 $I(\pi)$ & 總 $\ccross$ & 總 $\cintra$ \\
+\midrule
+G2 & \texttt{\{MEN\}\{SOP\}} & 2 & 42 & 11 & 3 \\
+G2b & \texttt{\{MES\}\{OPN\}} & 2 & 39 & 12 & 2 \\
+G2c & \texttt{\{MN\}\{ESOP\}} & 2 & 39 & 9 & 5 \\
+G3 & \texttt{\{MN\}\{ES\}\{OP\}} & 3 & 44 & 14 & 1 \\
+G3b & \texttt{\{MN\}\{EP\}\{SO\}} & 3 & 51 & 11 & 3 \\
+G6 & \texttt{\{M\}\{E\}\{S\}\{O\}\{P\}\{N\}} & 6 & 56 & 15 & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{相同服務數 $k$ 下的理論最佳與最差切法（全部 203 種切法）}
+\label{tab:theory_k_extremes}
+\begin{tabular}{c c l c l c}
+\toprule
+$k$ & 切法數 & 最佳切法 & 最佳 $\ccross$ & 最差切法 & 最差 $\ccross$ \\
+\midrule
+1 & 1 & \texttt{\{MESOPN\}} & 7 & \texttt{\{MESOPN\}} & 7 \\
+2 & 31 & \texttt{\{MESON\}\{P\}} & 7 & \texttt{\{MESPN\}\{O\}} & 13 \\
+3 & 90 & \texttt{\{M\}\{ESON\}\{P\}} & 8 & \texttt{\{MEN\}\{SP\}\{O\}} & 14 \\
+4 & 65 & \texttt{\{M\}\{E\}\{SON\}\{P\}} & 10 & \texttt{\{MP\}\{EN\}\{S\}\{O\}} & 15 \\
+5 & 15 & \texttt{\{M\}\{E\}\{SO\}\{P\}\{N\}} & 12 & \texttt{\{MP\}\{E\}\{S\}\{O\}\{N\}} & 15 \\
+6 & 1 & \texttt{\{M\}\{E\}\{S\}\{O\}\{P\}\{N\}} & 15 & \texttt{\{M\}\{E\}\{S\}\{O\}\{P\}\{N\}} & 15 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{限制每服務人數相同（團隊大小平衡）時的最佳與最差切法}
+\label{tab:theory_balanced}
+\begin{tabular}{c c l c l c}
+\toprule
+$k$ & 平衡切法數 & 最佳切法 & $\ccross / \cintra$ & 最差切法 & $\ccross / \cintra$ \\
+\midrule
+2 & 10 & \texttt{\{MPN\}\{ESO\}} & 9 / 5 & \texttt{\{MOP\}\{ESN\}} & 13 / 1 \\
+3 & 15 & \texttt{\{MN\}\{EP\}\{SO\}}（G3b） & 11 / 3 & \texttt{\{MO\}\{EN\}\{SP\}} & 14 / 1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+圖~\ref{fig:theory_fig1} 至圖~\ref{fig:theory_fig3} 呈現 203 種切法的分布特徵，理論層歸納出四項主要發現：
+\begin{enumerate}
+    \item \textbf{跨團隊與團隊內成本存在明確取捨}：圖~\ref{fig:theory_fig1} 顯示，203 種切法的帕雷托前緣（Pareto frontier）由 $(\ccross=7, \cintra=8)$ 一路延伸至 $(14, 0)$（前緣點為 $(7,8),(8,5),(10,3),(12,2),(13,1),(14,0)$）。跨團隊成本越低，團隊內協調成本就越高。
+    \item \textbf{「切在哪裡」比「切成幾個」影響可能更大}：如圖~\ref{fig:theory_fig2} 與表~\ref{tab:theory_k_extremes} 所示，同為 $k=3$ 個服務的 90 種切法中，$\ccross$ 可從 8 變化至 14（差距 6）；此同 $k$ 差距與「單一服務（$k=1, \ccross=7$）對比極細微服務（$k=6, \ccross=15$）」的極端跨度（差距 8）相去不遠。即便限制團隊人數完全平衡（$k=3$ 共 15 種切法，表~\ref{tab:theory_balanced}），$\ccross$ 仍存在 11 至 14 的差距。
+    \item \textbf{業務直覺分群不一定省溝通}：依直覺按「會員通知、活動座位、訂單金流」切分的 G3 \texttt{\{MN\}\{ES\}\{OP\}}（$\ccross=14$）在 3 服務平衡切法中幾乎是最差的配置；反之，將高耦合的座位與訂單合併為一服務的 G3b \texttt{\{MN\}\{EP\}\{SO\}} 則為該條件下的理論最佳解（$\ccross=11$），兩者在 S0 與 S3c 皆因 S 與 O 是否同隊而產生跨團隊通知差異。
+    \item \textbf{文件最少不等於變更最省}：如圖~\ref{fig:theory_fig3} 所示，靜態介面資訊量 $I(\pi)$ 與情境工作量 $\ccross$ 的 Spearman 等級相關僅為 $\rho = 0.51$。例如 G3 公開文件比 G3b 更少（$I(\pi)=44$ vs $51$），但動態演進時需要通知的外部服務反而更多（$\ccross=14$ vs $11$）。若將工作量改換為「每個介面元素各改一次」的均勻權重作為穩健性檢驗，203 種切法在兩種工作量下的 $\ccross$ 排名 Spearman 相關高達 $\rho = 0.81$（且均勻工作量與靜態 $I(\pi)$ 之相關為 $\rho = 0.80$），顯示切法優劣順序大致穩健，並非完全受單一情境組合設計所拉動。
+\end{enumerate}
+
+理論層分析亦存在明確限制：第一，計算工作量僅涵蓋 9 個設計情境，且不少切法的指標值出現大量平手；第二，由於 FE 永遠為獨立服務，由後端連向 FE 的那部分 $\ccross$ 在任何切法下皆無法透過後端合併而消除。
+
+\begin{figure}[htbp]
+\centering
+\begin{minipage}[t]{0.33\textwidth}
+\centering
+\includegraphics[width=\textwidth]{theory/fig1_cross_vs_intra.png}
+\caption{203 種切法的 $\ccross$ 與 $\cintra$（虛線為帕雷托前緣）。}
+\label{fig:theory_fig1}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.33\textwidth}
+\centering
+\includegraphics[width=\textwidth]{theory/fig2_cross_by_k.png}
+\caption{依服務數 $k$ 分組之 $\ccross$ 分布。}
+\label{fig:theory_fig2}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.32\textwidth}
+\centering
+\includegraphics[width=\textwidth]{theory/fig3_interface_info.png}
+\caption{依服務數 $k$ 分組之靜態 $I(\pi)$ 分布。}
+\label{fig:theory_fig3}
+\end{minipage}
+\end{figure}
+
+% ==================== 5. 實驗設計 ====================
+\section{實驗設計}\label{sec:design}
+
+本章說明實驗如何進行。整體做法是：在一套固定的程式碼上，讓 7 個 LLM 代理人各自負責其中一部分，扮演一個開發組織；每次實驗只改變「哪些區塊被放在同一個服務」，再交給組織一個演進任務，記錄他們為了完成任務彼此傳了多少訊息、讀了多少別人的文件。各節依序說明：被修改的系統（第~\ref{sec:domain} 節）、代理人如何依服務分成團隊（第~\ref{sec:agents} 節）、兩個操弄因子——切法與情境（第~\ref{sec:configs} 與 \ref{sec:scenarios} 節）、一次實驗從開始到結束的過程（第~\ref{sec:runflow} 節）、溝通量的計算方式（第~\ref{sec:measure} 節）、實驗組合與排名百分位（第~\ref{sec:matrix} 節），以及統計方法（第~\ref{sec:stats} 節）。以下把一次完整的模擬稱為一次 run。
+
+\subsection{售票領域與傳輸抽象：固定程式碼只換邊界}\label{sec:domain}
+
+實測系統以「演唱會售票」為領域，將第 3 章的 6 個業務區塊（M、E、S、O、P、N）與 FE、GOV 實作為 Python（Pydantic 與 FastAPI）程式。為確保各切法之間唯一的差異僅在於服務邊界（排除每次重寫程式品質不同的干擾），系統採用\textbf{固定程式碼、僅換設定檔}的架構：
+\begin{itemize}
+    \item \textbf{區塊間零直接匯入（zero import）}：跨區塊的共用結構（如 \texttt{Ctx}、\texttt{UserRef}）於各區塊內各自保留一份 Pydantic 模型鏡像。
+    \item \textbf{傳輸抽象層（\texttt{runtime.call}／\texttt{publish}）}：區塊間呼叫與事件發布統一透過傳輸抽象模組（\texttt{runtime.py}）執行。當設定檔將兩個區塊分在同一服務時，底層直接以行程內函式呼叫處理；當分屬不同服務時，則透過 HTTP 請求與傳輸紀錄處理，並由 \texttt{contracts.py} 自動產生該服務對外的 OpenAPI JSON 與 AsyncAPI YAML 合約文件。
+\end{itemize}
+平台同時提供不屬於任何業務團隊的共享唯讀檔案：\texttt{runtime.py}（傳輸層）與 \texttt{sysinfo.py}（提供 \texttt{read\_cpu\_temp()} 依目前所在服務回傳環境變數設定的溫度）。前端工程師擁有 \texttt{fe\_client.py} 與 \texttt{fe\_view.py}。
+
+\paragraph{領域的代表性}
+售票系統與其 6 個業務區塊由本研究自行設計，設計目標是在代理人能夠處理的規模內，保留一條完整的購票交易路徑（會員驗證、場次與票價、鎖座、下單、付款、通知）以及一個不受組織控制的外部依賴。為檢驗此設計是否偏離微服務研究常用的系統，表~\ref{tab:trainticket} 將其與 TrainTicket 對照。TrainTicket 是一個開源的鐵路訂票微服務基準系統，被用來代表業界微服務系統的特性 \citep{zhou2018,zhou2021}。本研究的 6 個業務區塊與前端在 TrainTicket 中都有對應的服務；兩者的差異在於 TrainTicket 把同一個業務區塊拆成更多服務（例如場次相關的車次、路線、車站與票價各自獨立），並包含餐飲、託運、保險等鐵路特有的周邊服務，而外部發票平台 GOV 是本研究為了情境 S5 額外加入的。
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{本研究業務區塊與 TrainTicket 服務對照（TrainTicket 服務名稱取自其官方程式庫）}
+\label{tab:trainticket}
+\begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}p{2.6cm} X}
+\toprule
+區塊 & 職責 & TrainTicket 對應服務 \\
+\midrule
+M（會員） & 帳號、驗證、聯絡資料 & \texttt{ts-user-service}、\texttt{ts-auth-service}、\texttt{ts-contacts-service}、\texttt{ts-verification-code-service} \\
+E（活動） & 場次、票種、票價 & \texttt{ts-travel-service}、\texttt{ts-route-service}、\texttt{ts-station-service}、\texttt{ts-train-service}、\texttt{ts-price-service}、\texttt{ts-basic-service} \\
+S（座位） & 座位配置、鎖座與釋放 & \texttt{ts-seat-service} \\
+O（訂單） & 訂單建立、查詢、取消 & \texttt{ts-order-service}、\texttt{ts-order-other-service}、\texttt{ts-preserve-service}、\texttt{ts-cancel-service} \\
+P（金流） & 付款與退款 & \texttt{ts-payment-service}、\texttt{ts-inside-payment-service} \\
+N（通知） & 訂單通知 & \texttt{ts-notification-service} \\
+FE（前端） & 使用者介面 & \texttt{ts-ui-dashboard}（另有 \texttt{ts-gateway-service} 作為入口） \\
+GOV（外部） & 外部電子發票平台 & 無對應（TrainTicket 的 \texttt{ts-voucher-service} 是系統內部的報銷憑證服務） \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{代理人與團隊分組}\label{sec:agents}
+
+在真實組織中，一個服務通常由一個團隊負責：同團隊的人看得到彼此的程式、有自己的內部討論管道；不同團隊之間則只能透過公開的 API 文件與正式的溝通管道往來。本研究用這個對應關係，把「服務切法」轉成「團隊分組」：同一個服務裡的工程師就是同一個團隊。
+
+\paragraph{七位代理人}
+組織固定有 7 位代理人。6 位是後端工程師，每人負責一個業務區塊（M、E、S、O、P、N），只能修改自己區塊目錄下的檔案（如 \texttt{blocks/S/*.py}）；第 7 位是前端工程師 FE，負責 \texttt{fe\_client.py} 與 \texttt{fe\_view.py}。每位代理人是一段獨立的對話，看不到其他代理人的對話內容，只能透過下文的工具得知別人的狀況。全部代理人使用同一個部署於自有伺服器的模型 \texttt{ornith-1.5-35b-a3b}（temperature 0.7，關閉 thinking 模式）。
+
+\paragraph{依切法分組}
+給定一個切法 $\pi$，被分在同一服務的區塊工程師組成一個團隊；FE 在所有切法中都自成一個服務，沒有隊友。例如切法 \texttt{\{MN\}\{ES\}\{OP\}} 形成 M--N、E--S、O--P 三個兩人團隊，加上單獨的 FE；每個區塊各自獨立的切法則讓 7 位代理人各自一隊，沒有任何人有隊友。團隊決定了代理人能接觸到什麼：
+\begin{itemize}
+    \item \textbf{團隊內}：可以閱讀（但不能修改）隊友的程式碼，可以使用只有隊友收得到的 \texttt{team} 頻道傳訊息。
+    \item \textbf{跨團隊}：看不到其他服務的程式碼。想了解其他服務，只能閱讀該服務已發布的公開合約（OpenAPI 與 AsyncAPI 文件），或在 \texttt{cross} 頻道傳訊息。合約不會自動更新：服務改了對外介面後，要有人呼叫 \texttt{publish\_contract} 重新產生並發布，其他團隊讀到的才是新版。FE 沒有對外合約。
+    \item \textbf{所有人共用}：平台檔案 \texttt{runtime.py} 與 \texttt{sysinfo.py} 不屬於任何團隊，每個人都能閱讀。
+\end{itemize}
+每個服務另有一位 lead，定義為該服務成員中依 M、E、S、O、P、N 順序排在最前面的一位（例如上例三個團隊的 lead 為 M、E、O）。lead 只在 S3c 情境有作用（見第~\ref{sec:scenarios} 節）。
+
+\paragraph{代理人收到的說明}
+每位代理人在開始時收到一份固定格式的角色說明，內容包括：組織表（每個服務有哪些人、哪一個是自己的團隊）、自己可以修改與可以閱讀的檔案清單、上述溝通規則、「每回合最多 8 個動作，做完或在等別人時呼叫 \texttt{done}」、「改完程式要執行回歸測試」等工作規則，以及情境附加的角色設定（如 S2 的前端工程師）。
+
+圖~\ref{fig:arch_tikz} 以一個兩人服務為例，畫出上述的程式碼隔離邊界、合約機制、兩個頻道與隱藏測試的關係。
+
+\begin{figure}[htbp]
+\centering
+\resizebox{0.78\textwidth}{!}{%
+\begin{tikzpicture}[
+    font=\small,
+    block/.style={draw, rounded corners=3pt, minimum width=1.45cm, minimum height=0.8cm, align=center, fill=blue!6},
+    svcbox/.style={draw=black!70, dashed, rounded corners=6pt, inner sep=8pt},
+    infra/.style={draw, rounded corners=3pt, minimum width=2.5cm, minimum height=0.85cm, align=center, fill=gray!12},
+    ext/.style={draw, rounded corners=3pt, minimum width=2.1cm, minimum height=0.85cm, align=center, fill=orange!10},
+    arr/.style={-{Stealth[length=2.2mm]}, thick},
+    darr/.style={{Stealth[length=2.2mm]}-{Stealth[length=2.2mm]}, thick}
+]
+% 服務 1 (示範雙人服務)
+\node[block] (b1) {區塊代理人 A\\(如 S)};
+\node[block, right=1.3cm of b1] (b2) {區塊代理人 B\\(如 O)};
+\node[svcbox, fit=(b1)(b2), label={[font=\footnotesize\bfseries]above:服務邊界 $\pi$（如 G3b 之 SO；同服務可互讀程式）}] (svc1) {};
+
+% 團隊頻道
+\draw[darr, blue!70!black] (b1) -- node[above, font=\footnotesize] {\texttt{team} 頻道} (b2);
+
+% 服務 2 (示範他服務)
+\node[block, right=3.4cm of b2, fill=teal!8] (b3) {他服務代理人\\(如 E / P / M / N)};
+\node[svcbox, fit=(b3), label={[font=\footnotesize\bfseries]above:其他服務（程式碼隔離）}] (svc2) {};
+
+% 公開合約置於兩服務上方正中
+\node[infra] (contract) at ($ (svc1.north east)!0.5!(svc2.north west) + (0,1.25cm) $) {公開合約庫\\OpenAPI / AsyncAPI};
+
+% 前端 FE 與跨團隊頻道
+\node[block, below=1.8cm of b2, fill=green!8] (fe) {前端代理人\\FE（永遠獨立）};
+\node[infra, below=1.0cm of svc2] (cross) {\texttt{cross} 跨團隊頻道\\(S3c 限 lead 對 lead)};
+
+% 隱藏測試與 GOV
+\node[ext, left=2.0cm of fe] (hidden) {隱藏整合測試\\\texttt{checks/hidden\_*.py}\\(代理人不可見)};
+\node[ext, below=0.85cm of fe] (gov) {外部系統 GOV\\(固定腳本，非代理人)};
+
+% 連線
+\draw[arr, purple!80!black] (svc1.north) |- node[pos=0.72, above, font=\footnotesize] {\texttt{publish\_contract}} (contract.west);
+\draw[arr, purple!80!black] (contract.east) -| node[pos=0.28, above, font=\footnotesize] {\texttt{read\_contract}} (svc2.north);
+\draw[darr, red!70!black] (svc1.south east) |- (cross.west);
+\draw[darr, red!70!black] (svc2.south) -- (cross.north);
+\draw[darr, red!70!black] (fe.east) -| (cross.south);
+\draw[arr, black!70, dashed] (svc1.south west) |- node[pos=0.25, left, font=\footnotesize] {每輪改檔後驗證} (hidden.north);
+\draw[arr, black!70, dashed] (fe.west) -- (hidden.east);
+\draw[arr, orange!80!black] (svc2.south east) |- node[pos=0.72, below, font=\footnotesize] {不通知即改格式 (S5)} (gov.east);
+\end{tikzpicture}
+}
+\caption{多代理人模擬平台系統架構圖。服務邊界 $\pi$ 由設定檔決定，同服務代理人可透過 \texttt{team} 頻道討論並互讀隊友程式；跨服務嚴格隔離程式碼，僅能經由公開合約與 \texttt{cross} 頻道互動。}
+\label{fig:arch_tikz}
+\end{figure}
+
+\subsection{六種實驗切法}\label{sec:configs}
+
+實驗固定 6 位後端區塊工程師與 1 位前端工程師（FE），操弄六種服務切法 $\pi$（FE 皆獨立）。挑選原則是讓服務數 $k$ 與邊界位置可以分開比較：$k=2$ 有三種切法、$k=3$ 有兩種、$k=6$ 有一種。因此「同服務數、不同邊界」與「不同服務數」兩種差距都可以直接量到。六種切法的理論值列於表~\ref{tab:configs}。
+\begin{enumerate}
+    \item \textbf{G2} \texttt{\{MEN\}\{SOP\}}（$k=2$，每後端服務 3 人）：前端導向與輔助功能（會員、活動、通知）合為服務 MEN，交易核心（座位、訂單、金流）合為服務 SOP。
+    \item \textbf{G2b} \texttt{\{MES\}\{OPN\}}（$k=2$，每後端服務 3 人）：人數配置與 G2 相同，但把座位 S 與訂單 O 拆到不同服務。在每服務 3 人的 2 服務切法中，五個實驗情境的 $\ccross$ 合計最高為 7、G2 為 5；G2b 是合計為 7 的三種切法之一。
+    \item \textbf{G2c} \texttt{\{MN\}\{ESOP\}}（$k=2$，服務人數 2 與 4）：把活動 E 與座位、訂單、金流放在同一服務。在六種切法中，只有它讓 S1a 的 $\ccross$ 也隨切法改變（E 與 O 同服務，S1a 的 $\ccross$ 從 2 降為 1），用來檢查預測力是否只來自 S0 與 S3c 兩個情境。代價是兩個服務人數不同。
+    \item \textbf{G3} \texttt{\{MN\}\{ES\}\{OP\}}（$k=3$，每後端服務 2 人）：依直覺的領域分群，但把高互動的 S 與 O 拆開。
+    \item \textbf{G3b} \texttt{\{MN\}\{EP\}\{SO\}}（$k=3$，每後端服務 2 人）：服務數與人數與 G3 完全相同，但 S 與 O 同屬服務 SO。G3b 是第~3 章理論計算中，3 服務平衡切法 $\ccross$ 最低者。
+    \item \textbf{G6} \texttt{\{M\}\{E\}\{S\}\{O\}\{P\}\{N\}}（$k=6$，每後端服務 1 人）：每個區塊各自獨立為微服務，沒有同服務隊友（$\cintra=0$）。
+\end{enumerate}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{六種實驗切法的服務數、靜態介面大小與各情境理論 $\ccross$／$\cintra$}
+\label{tab:configs}
+\begin{tabular}{l l c c c c ccccc}
+\toprule
+切法 & 服務 & $k$ & 每服務人數 & $I(\pi)$ & 五情境 $\sum\ccross$ & S0 & S1a & S2 & S3c & S5 \\
+\midrule
+G2  & \texttt{\{MEN\}\{SOP\}} & 2 & 3, 3 & 42 & 5 & 1／1 & 2／0 & 1／0 & 0／1 & 1／0 \\
+G2b & \texttt{\{MES\}\{OPN\}} & 2 & 3, 3 & 39 & 7 & 2／0 & 2／0 & 1／0 & 1／0 & 1／0 \\
+G2c & \texttt{\{MN\}\{ESOP\}} & 2 & 2, 4 & 39 & 4 & 1／1 & 1／1 & 1／0 & 0／1 & 1／0 \\
+G3  & \texttt{\{MN\}\{ES\}\{OP\}} & 3 & 2, 2, 2 & 44 & 7 & 2／0 & 2／0 & 1／0 & 1／0 & 1／0 \\
+G3b & \texttt{\{MN\}\{EP\}\{SO\}} & 3 & 2, 2, 2 & 51 & 5 & 1／1 & 2／0 & 1／0 & 0／1 & 1／0 \\
+G6  & 各區塊獨立 & 6 & 1 $\times$ 6 & 56 & 7 & 2／0 & 2／0 & 1／0 & 1／0 & 1／0 \\
+\bottomrule
+\multicolumn{11}{l}{\footnotesize 情境欄為 $\ccross$／$\cintra$。S2 與 S5 在六種切法下的 $\ccross$ 都相同。}
+\end{tabular}
+\end{table}
+
+\subsection{五個演進情境}\label{sec:scenarios}
+
+模擬實驗使用 5 個演進情境（見表~\ref{tab:scenarios_mvp}）。S0 是基準擴充，其餘 4 個各對應 \citet{lercher2024} 歸納的一項挑戰；整體涵蓋結構變更與行為變更、內部發起與外部故障：
+\begin{itemize}
+    \item \textbf{S0（基準擴充，結構變更）}：產品經理發單給 S，要求在鎖座與訂單摘要顯示「座位服務主機」的 CPU 溫度（S 服務設定為 57.3°C、其他為 40.0°C），資料流經 $\text{S} \to \text{O} \to \text{FE}$。
+    \item \textbf{S1a（意外的 API 破壞，結構變更）}：對應 \citet{lercher2024}「程式碼修改意外影響 API」，實驗者事先將 E 的票價從整數悄悄改為字串 \texttt{"3800.00"}（使 O 的 \texttt{int()} 失敗）並更新合約，再由客服回報給 FE 查明協調修復。
+    \item \textbf{S2（下游相依相容性，結構變更）}：對應「消費者仰賴 API 相容性」，產品經理發單給 O 將 \texttt{Order.total\_amount} 改為多幣別物件 \texttt{\{amount, currency\}}，同時 FE 角色被設定「很忙、能跑就不改」的抗拒規則，迫使 O 說服協調。
+    \item \textbf{S3c（層級轉述，行為變更）}：對應「溝通受到組織層級影響」，營運規定要求 S 的 \texttt{s.lock\_seats} 單次最多鎖 4 席（超過拋 \texttt{ValueError}），O 需分批鎖座並在失敗時釋放；此變更\textbf{不改介面結構}（合約看不出來），且開啟 \texttt{hierarchy=True} 規則，規定跨團隊頻道只能由各服務 lead（依 M, E, S, O, P, N 順序的第一位）對外發言，因此 S 與 O 分屬不同服務、且 S 不是服務 lead 時，會出現一層轉述：G3 為 S（團隊內）$\to$ E（跨團隊）$\to$ O，G2b 為 S（團隊內）$\to$ M（跨團隊）$\to$ O。
+    \item \textbf{S5（不配合的外部服務，結構變更）}：對應「政府／外部服務不配合」，外部電子發票平台 GOV 未通知即更改回傳格式（把欄位 \texttt{carrier\_code} 改名為 \texttt{carrier\_id}），由客服回報給 FE 觸發組織內排查與修正（P 需透過抽象層自行吸收，因 GOV 無法修改）。
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{實測層五個演進情境與 \citet{lercher2024} 挑戰對照}
+\label{tab:scenarios_mvp}
+\begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}p{3.3cm} >{\raggedright\arraybackslash}p{2.0cm} >{\raggedright\arraybackslash}p{2.2cm} X}
+\toprule
+情境 & 對應 \citet{lercher2024} 挑戰 & 變更類型 & 發起／觸發 & 核心演進任務 \\
+\midrule
+S0 & 基準（跨邊界資料流） & 結構 & 需求單給 S & 新增 \texttt{server\_temp}，S 讀取後經 O 傳至 FE 訂單摘要 \\
+S1a & Code changes affect API unexpectedly & 結構（未宣告） & 預改 E；報給 FE & E 票價變 \texttt{"3800.00"} 字串致下單崩潰，須對齊修正 \\
+S2 & Consumers rely on API compatibility & 結構 & 需求單給 O & 訂單總額改物件格式；FE 預設傾向不改，須說服協調 \\
+S3c & Communication suffers from hierarchy & 行為（合約無） & 需求單給 S & \texttt{lock\_seats} 限 4 席並分批／回滾；開啟 lead 層級溝通 \\
+S5 & Governmental services are uncooperative & 結構（外部） & 預改 GOV；報給 FE & GOV 擅改發票欄位致錯誤，P 須於本地吸收相容 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{單次 run 的流程}\label{sec:runflow}
+
+一次 run 從建立工作區開始，接著進入最多 30 輪的回合迴圈，直到出現四種結局之一為止。圖~\ref{fig:run_flow} 畫出整個流程，以下依圖中的編號逐步說明。
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    font=\small,
+    stp/.style={draw, rounded corners=3pt, minimum width=6.4cm, minimum height=0.9cm, align=center, fill=blue!6},
+    test/.style={draw, rounded corners=3pt, minimum width=6.4cm, minimum height=0.9cm, align=center, fill=orange!10},
+    dec/.style={draw, diamond, aspect=2.4, inner sep=1pt, align=center, fill=gray!10, font=\footnotesize},
+    good/.style={draw, rounded corners=3pt, minimum width=4.9cm, minimum height=0.8cm, align=center, fill=green!12},
+    bad/.style={draw, rounded corners=3pt, minimum width=4.9cm, minimum height=0.8cm, align=center, fill=red!8},
+    note/.style={draw=black!50, dashed, rounded corners=3pt, text width=4.6cm, align=left, font=\footnotesize, fill=white},
+    arr/.style={-{Stealth[length=2.2mm]}, thick},
+    lab/.style={font=\footnotesize, fill=white, inner sep=1pt}
+]
+\node[stp] (init) {\textbf{(1)} 建立工作區：複製乾淨的基準系統，依切法發布各服務合約\\\textbf{(2)} 初始化情境：寫入需求單，或先注入變更再寫入回報};
+\node[stp, below=0.65cm of init] (round) {\textbf{(3)} 第 $r$ 輪開始（$r = 1, \dots, 30$）\\把第 $r-1$ 輪送出的訊息放進收件人信箱};
+\node[stp, below=0.55cm of round] (wake) {依 M $\to$ E $\to$ S $\to$ O $\to$ P $\to$ N $\to$ FE 順序\\只喚醒「仍醒著」或「信箱有新訊息」的代理人};
+\node[stp, below=0.55cm of wake] (turn) {\textbf{(4)} 被喚醒者各做一回合：最多 8 個工具動作\\（讀檔、讀合約、改檔、發訊息、測試、\texttt{done}）};
+\node[dec, below=0.55cm of turn] (edited) {本輪有人\\改檔？};
+\node[test, below=0.55cm of edited] (hidden) {\textbf{(6)} 實驗者執行隱藏整合測試\\（獨立子行程，代理人看不到）};
+\node[dec, below=0.55cm of hidden] (passed) {全部\\通過？};
+\node[stp, below=0.55cm of passed] (stop) {\textbf{(7)} 檢查停止條件};
+
+\node[note, right=0.9cm of turn] (msg) {\textbf{(5)} 回合中送出的訊息先存著，到第 $r+1$ 輪才送達；同一輪的行動順序不影響誰知道什麼};
+
+\node[good, right=1.6cm of passed] (succ) {\texttt{success}};
+\node[bad, right=1.6cm of stop] (st1) {\texttt{stalled}\\{\footnotesize 全員休眠且沒有待送訊息}};
+\node[bad, below=0.3cm of st1] (st2) {\texttt{stalled\_no\_progress}\\{\footnotesize 連續 3 輪沒有任何進展}};
+\node[bad, below=0.3cm of st2] (st3) {\texttt{max\_rounds}\\{\footnotesize 已跑滿 30 輪}};
+
+\draw[arr] (init) -- (round);
+\draw[arr] (round) -- (wake);
+\draw[arr] (wake) -- (turn);
+\draw[arr] (turn) -- (edited);
+\draw[arr] (edited) -- node[lab, right] {是} (hidden);
+\draw[arr] (hidden) -- (passed);
+\draw[arr] (passed) -- node[lab, above] {是} (succ);
+\draw[arr] (passed) -- node[lab, right] {否} (stop);
+\draw[arr] (edited.west) -- ++(-1.2,0) node[lab, above, pos=0.5] {否} |- (stop.west);
+\draw[arr] (stop.east) -- (st1.west);
+\draw[arr] (stop.east) ++(0.6,0) |- (st2.west);
+\draw[arr] (stop.east) ++(0.6,0) |- (st3.west);
+\draw[arr] (stop.south) -- ++(0,-0.5) -| ([xshift=-2.2cm]round.west) node[lab, pos=0.75, right] {都不成立：$r+1$} -- (round.west);
+\draw[dashed, black!60] (turn.east) -- (msg.west);
+\end{tikzpicture}
+}
+\caption{單次 run 的流程。(1)、(2) 只在開始時執行一次；(3) 到 (7) 每輪重複，直到隱藏測試全部通過（\texttt{success}）或出現三種失敗結局之一。}
+\label{fig:run_flow}
+\end{figure}
+
+\begin{enumerate}
+    \item \textbf{建立工作區}：把乾淨的基準系統複製到這次 run 專屬的目錄，各 run 互不干擾；並依這次的切法，為每個後端服務產生一份初始合約。
+    \item \textbf{初始化情境}：依情境做兩種準備之一。(a) 由「產品經理」寫一張需求單，放進負責區塊的信箱（S0 與 S3c 給 S，S2 給 O）；(b) 實驗者先在背後改動程式或外部系統（S1a 改 E 的票價型別，S5 改外部發票平台的回傳欄位），再把一則「客服回報」放進 FE 的信箱。此外，S2 對 FE 追加「很忙、能跑就不改」的角色設定，S3c 開啟 lead 層級規則。所有代理人一開始都在休眠。
+    \item \textbf{輪流喚醒}：每一輪依固定順序 M、E、S、O、P、N、FE 檢查每位代理人，只有「上一回合沒有呼叫 \texttt{done} 而仍醒著」或「信箱裡有新訊息」的人會被叫醒做一回合，其他人跳過、不消耗 token。因此第 1 輪只有收到需求單或回報的那一位代理人會行動，其他人要等到有人傳訊息給他才加入。
+    \item \textbf{回合內的工具動作}：被叫醒的代理人先看到本輪送達的訊息，接著呼叫表~\ref{tab:tools} 的工具，每回合最多 8 個動作。回合在以下任一情況結束：呼叫 \texttt{done}（進入休眠，直到收到新訊息才再被叫醒）；8 個動作用完；連續 3 次做完全相同的工具呼叫（防止原地打轉）；連續兩次只回覆文字而不呼叫工具。後三種情況下代理人仍是醒著的，下一輪會再被叫醒。為了控制對話長度，較早的長工具輸出會改成一行摘要（最近 14 則保留全文），代理人需要時可以重新讀取；這個處理在所有條件下一致套用。
+    \item \textbf{訊息延後一輪送達}：第 $r$ 輪送出的訊息到第 $r+1$ 輪才進入收件人的信箱。如果訊息立即送達，排在後面的代理人能在同一輪就讀到前面的人剛送的訊息，結果會受喚醒順序影響；延後一輪後，同一輪中所有人看到的資訊相同。
+    \item \textbf{隱藏測試}：一輪結束時，如果這一輪有人改過檔案，實驗者就在獨立的子行程中，對目前的程式碼執行該情境的隱藏整合測試（\texttt{checks/hidden\_*.py}）。代理人看不到這些測試，也不會收到測試結果；他們只能用 \texttt{run\_tests} 執行可見的購票流程回歸測試（\texttt{checks/visible.py}），而那只能確認既有流程沒壞，不能確認新需求是否完成。
+    \item \textbf{判定結局}：隱藏測試全部通過就立即結束，記為 \texttt{success}。否則依序檢查三個停止條件，成立就結束並記為失敗；都不成立就進入下一輪。
+\end{enumerate}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{代理人可用的工具}
+\label{tab:tools}
+\begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}p{5.2cm} X}
+\toprule
+工具 & 作用 & 限制 \\
+\midrule
+\texttt{read\_file} & 讀一個檔案的全文 & 只限自己、同服務隊友與平台的檔案 \\
+\texttt{search} & 搜尋一段文字，回傳檔名、行號與該行內容 & 範圍同 \texttt{read\_file}；最多回傳 40 行 \\
+\texttt{edit\_file}、\texttt{write\_file} & 替換檔案中的一段文字，或覆寫、新增檔案 & 只限自己的檔案 \\
+\texttt{read\_contract} & 讀某個服務目前已發布的合約 & FE 沒有合約 \\
+\texttt{publish\_contract} & 依自己服務目前的程式碼重新產生並發布合約 & 程式有錯時發布失敗 \\
+\texttt{send\_message} & 傳訊息；須指定頻道（\texttt{team}／\texttt{cross}）、收件人（代號或 \texttt{all}）與種類（告知、提問、回答） & \texttt{team} 只能給隊友，\texttt{cross} 只能給其他服務；S3c 中只有 lead 能用 \texttt{cross}，且只能發給其他 lead \\
+\texttt{run\_tests} & 執行可見的購票流程回歸測試 & 程式碼自上次測試後沒有變更時，直接回傳上次結果 \\
+\texttt{done} & 結束回合並休眠 & 收到新訊息時會再被叫醒 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+三種失敗結局的定義如下：
+\begin{itemize}
+    \item \textbf{\texttt{stalled}}：所有代理人都已呼叫 \texttt{done} 進入休眠，信箱裡也沒有待送的訊息，但隱藏測試沒有通過。此時不會再有人行動。
+    \item \textbf{\texttt{stalled\_no\_progress}}：連續 3 輪沒有任何實質進展。進展指有人改檔、有人傳訊息、有人成功發布合約，或有人讀到自己先前沒看過的內容；重讀相同內容不算進展。
+    \item \textbf{\texttt{max\_rounds}}：跑滿 30 輪仍未通過隱藏測試；期間一直有新動作，所以沒有觸發上面兩種停止條件。
+\end{itemize}
+
+\subsection{溝通量的量測}\label{sec:measure}
+
+本研究的溝通量指的是「為了協調，資訊在代理人之間流動的量」。資訊流動有兩種形式：直接傳訊息，以及閱讀別人寫的東西（其他服務的合約、隊友的程式碼）。後者也算溝通，因為合約與程式碼正是一個團隊把資訊交給另一個人的媒介；若只算訊息，有合約可讀的組織會被低估。再依資訊是否跨越團隊邊界，把溝通分成跨團隊與團隊內兩類。
+
+平台把每一次工具呼叫與每一則訊息都記錄成一筆事件，包含發送者、收件人、頻道與該事件涉及的文字。表~\ref{tab:measure_events} 列出各類事件的歸類方式。
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{事件的歸類與計入的文字}
+\label{tab:measure_events}
+\begin{tabularx}{\textwidth}{X l >{\raggedright\arraybackslash}p{4.4cm}}
+\toprule
+事件 & 歸類 & 計入的文字 \\
+\midrule
+在 \texttt{cross} 頻道傳訊息 & 跨團隊 & 訊息內文 $\times$ 收件人數 \\
+讀其他服務的合約 & 跨團隊 & 合約全文 \\
+讀或搜尋其他服務的程式碼（只在無隔離的消融條件中可能發生） & 跨團隊 & 檔案全文；搜尋則為命中的行 \\
+\midrule
+在 \texttt{team} 頻道傳訊息 & 團隊內 & 訊息內文 $\times$ 收件人數 \\
+讀或搜尋同服務隊友的程式碼 & 團隊內 & 檔案全文；搜尋則為命中的行 \\
+讀自己服務的合約 & 團隊內 & 合約全文 \\
+\midrule
+讀或搜尋自己的檔案、平台共用檔 & 不計 & — \\
+發布合約 & 不計（只記次數） & — \\
+改檔、執行測試、\texttt{done}、需求單與客服回報 & 不計 & — \\
+\midrule
+代理人每次呼叫模型所產生的輸出 & 工作量 & 模型回報的 completion tokens \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{token 的計算}
+每筆事件的文字都用同一個斷詞器（\texttt{tiktoken} 的 \texttt{o200k\_base} 編碼）計算 token 數。選用固定的斷詞器，而不是各模型自己的計數，是為了讓不同模型、不同條件的數字用同一把尺比較。訊息要乘以收件人數，因為一則訊息發給幾個人，就有幾個人要讀它。例如在 \texttt{\{MN\}\{ES\}\{OP\}} 切法下，S 在 \texttt{cross} 頻道發一則 100 tokens 的告知給 \texttt{all}，收件人是 E--S 團隊以外的 M、N、O、P、FE 共 5 人，計為 500 tokens 的跨團隊溝通量。搜尋只計入命中的那幾行，並依被搜到的檔案屬於誰分別歸類。
+
+\paragraph{每次 run 的依變項}
+把一次 run 的所有事件依表~\ref{tab:measure_events} 加總，得到以下變項：
+\begin{itemize}
+    \item \textbf{跨團隊溝通量（cross）}：歸類為跨團隊的 token 總和。
+    \item \textbf{團隊內溝通量（team）}：歸類為團隊內的 token 總和。
+    \item \textbf{總溝通量（total）}：$\text{cross} + \text{team}$。
+    \item \textbf{工作量（work，控制變項）}：代理人每次呼叫模型的 completion tokens 總和，反映生成程式碼與文字的輸出總量。它不計入溝通量，用來確認溝通量的差異並非單純來自「寫了較多程式碼」。
+    \item \textbf{穩健性替代尺度}：同一批事件另以原始字元數（chars）與 \texttt{gzip} 壓縮後位元組數（gz\_bytes）計算，檢驗「溝通量」的建構是否受文字長短或囉嗦程度影響。
+    \item \textbf{資訊保真度（只用於 S3c）}：最終接收方 O 所收到的所有訊息中，命中預先定義的 4 項正則檢查清單（單次限 4 席、分批鎖座、失敗時釋放已鎖座位、拋出 \texttt{ValueError}／拒絕訊息）的比例。
+\end{itemize}
+
+\subsection{實驗組合與排名百分位}\label{sec:matrix}
+
+\paragraph{實驗組合}
+主實驗把 6 種切法與 5 個情境完全交叉，形成 30 個「切法 $\times$ 情境」實驗格；每格以 3 個 seed 各跑一次，共 $6 \times 5 \times 3 = 90$ 次 run。seed 1 到 3 只用來區分同一格的 3 次重複：模型的抽樣種子設為 $\text{seed} \times 1000 + \text{輪數}$，但由於 temperature 為 0.7，且不同切法給代理人的說明不同，同一個 seed 在不同格之間並不構成配對。另有兩組實驗（表~\ref{tab:design}）：消融實驗在 S0 情境的兩個極端切法上，分別移除合約、提問與程式碼隔離三項機制，新增 18 次 run，完整條件的 6 次沿用主實驗（第~7 章）；第二個模型的對照則以另一個模型重跑 4 種切法（第~\ref{sec:qwen} 節）。
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{實驗組合}
+\label{tab:design}
+\begin{tabular}{l l l c c l}
+\toprule
+實驗 & 切法 & 情境 & seed & run 數 & 模型 \\
+\midrule
+主實驗 & G2、G2b、G2c、G3、G3b、G6 & 五個情境 & 3 & $6 \times 5 \times 3 = 90$ & \texttt{ornith-1.5-35b-a3b} \\
+消融實驗 & G2、G6 & S0 & 3 & $2 \times 3 \times 3 = 18$ & \texttt{ornith-1.5-35b-a3b} \\
+第二個模型 & G2、G3、G3b、G6 & 五個情境 & 3 & $4 \times 5 \times 3 = 60$ & Qwen3.8 Flash Next \\
+\bottomrule
+\multicolumn{6}{l}{\footnotesize 消融實驗的「3」為三種移除條件；完整條件的 6 次 run 沿用主實驗，不重跑。}
+\end{tabular}
+\end{table}
+
+\paragraph{排名百分位的計算}
+五個情境的難度與溝通基準差異很大，因此比較切法之前，先把每個 run 的溝通量換成它在同一情境內的相對位置。計算分四步：
+\begin{enumerate}
+    \item \textbf{選定樣本}：主分析只取 \texttt{success} 的 run，敏感度分析取全部 90 次。
+    \item \textbf{情境內排名}：在每個情境內，把樣本中的 run 依某一項溝通量（跨團隊、團隊內或總量）由小到大排名；數值相同者取平均排名。
+    \item \textbf{換成百分位}：排名除以該情境在此樣本中的 run 數，範圍為 $(0, 1]$，數值越大代表在該情境中溝通越多。
+    \item \textbf{彙總到切法}：每種切法取它所有 run 的百分位中位數作為代表值；切法之間的檢定也以百分位為資料（見第~\ref{sec:stats} 節）。
+\end{enumerate}
+以一組假設的數字為例：某情境有 4 次成功的 run，跨團隊溝通量為 0、0、300、800 tokens；兩個 0 並列第 1、2 名，平均排名為 1.5，因此 4 次 run 的排名為 1.5、1.5、3、4，百分位為 0.375、0.375、0.75、1.00。為什麼不直接除以情境中位數，說明見第~\ref{sec:stats} 節的第一項。
+
+\subsection{統計分析方法}\label{sec:stats}
+
+由於每個「切法 $\times$ 情境」實驗格的重複次數僅為 $N=3$，且溝通量常呈偏態分布並可能出現極端值或零值（如 G6 團隊內恆為 0），本研究在主分析採用無母數與重抽樣統計方法（所有 $p$ 值皆未做多重比較校正，定位為探索性分析）。各方法首度出現之選用理由說明如下：
+\begin{itemize}
+    \item \textbf{情境內排名百分位（主分析）}：不同情境的難度與溝通基準差異很大，直接把五個情境的原始 tokens 混在一起，切法的差異會被情境之間的差異淹沒。因此每個 run 的溝通量先換成它在同一情境（同一樣本篩選）內的排名百分位：同情境內的平均排名除以該情境的 run 數，範圍為 $(0, 1]$，數值越大代表在該情境中溝通越多。主分析不採用「除以同情境中位數」的標準化，因為這個比值依賴中位數的大小：S3c 有一半以上的成功 run 跨團隊溝通量為 0，該情境的跨團隊中位數因此為 0，比值無法定義；中位數很小時，少量溝通也會被放大成很大的比值。排名百分位不受基準大小影響。中位數標準化保留為穩健性檢查，結果列於附錄~\ref{app:robust}。
+    \item \textbf{Kruskal--Wallis 檢定與效果量 $\varepsilon^2$}：當比較三組以上（例如六種切法，或依服務數分成的三組）的連續偏態資料時，不需假設母體常態分布的無母數組間比較方法，並以等級版本的效果量 $\varepsilon^2_R = H/(n-1)$ 量化組間變異解釋比例 \citep{fielperes2026}。
+    \item \textbf{Mann--Whitney U 檢定}：用於兩組獨立偏態樣本（如同服務數的 G3 vs G3b、G2 vs G2b，以及行為變更 vs 結構變更殘差）的無母數位置差異比較。
+    \item \textbf{Spearman 等級相關係數（$\rho$）}：用於檢驗三個事前指標（服務數 $k$、靜態介面大小 $I(\pi)$、針對單次變更的 $\ccross$）與實測跨團隊溝通量的單調關聯。三個指標都只取少數離散值（$\ccross$ 只有 0、1、2），等級相關不要求線性關係。$k$ 與 $I(\pi)$ 是整個切法的性質，在全部情境上計算；$\ccross$ 在 S2、S5 中不隨切法改變，所以另外只在 $\ccross$ 會改變的情境內計算（見第~\ref{sec:rq2} 節）。
+    \item \textbf{分層自助抽樣（Stratified Bootstrap，4000 次）}：在小樣本迴歸估計 $\alpha$ 與 $\beta$ 時，於每個「切法 $\times$ 情境」格內重複抽樣以保留實驗分層結構，無需常態誤差假設即可求得 95\% 信賴區間（取 2.5\% 與 97.5\% 分位數）。
+    \item \textbf{置換 $\chi^2$ 檢定（10000 次）與 Fisher 精確檢定}：針對成功／失敗次數的列聯表，由於部分實驗格期望次數小於 5，傳統卡方近似不適用，故改採精確／置換檢定。
+\end{itemize}
+分析策略區分為主分析（僅納入 \texttt{success} 樣本，$n=61$，代表「完成演進所需付出的溝通量」）與敏感度分析（納入全部 90 次 run，含失敗案例）。比較「同服務數、不同邊界」與「不同服務數」時，以排名百分位中位數的兩兩差距做描述，並以 Mann--Whitney U 檢定比較個別配對；另外依服務數 $k$ 把六種切法分成三組做 Kruskal--Wallis 檢定。分析開始後才決定的分組（例如依五情境 $\ccross$ 合計分組）一律標為探索性。
+
+\paragraph{權重 $\alpha$、$\beta$ 的估計方式}
+直接以 $\text{total} \sim \alpha\,\ccross + \beta\,\cintra + \text{情境固定效果}$ 迴歸無法同時估出兩個權重：S2、S5 在六種切法下的 $(\ccross, \cintra)$ 完全相同，而 S0、S1a 與 S3c 中恆有 $\ccross + \cintra = \text{常數}$（S0 與 S1a 為 2、S3c 為 1），設計矩陣不滿秩。因此本研究分開估計：
+\begin{itemize}
+    \item \textbf{模型 A}：$\text{total} \sim \gamma\,\ccross + \text{情境固定效果}$，$\gamma$ 估計的是淨差值 $\alpha - \beta$（把一件協調從團隊內移到跨團隊，總量多出多少）。
+    \item \textbf{模型 C}：跨團隊與團隊內分開估計，$\text{cross} \sim \alpha\,\ccross + \text{情境固定效果}$，$\text{team} \sim \beta\,\cintra + \text{情境固定效果}$。
+    \item \textbf{模型 B}（僅用於殘差分析）：$\text{total} \sim \alpha\,\ccross + \beta\,\cintra$，不含截距與情境固定效果；若加入情境固定效果，單一情境的殘差會被情境項完全吸收。殘差定義為實測減預測，正值代表公式低估。
+\end{itemize}
+% ==================== 6. 結果 ====================
+\section{結果}
+
+本章報告 90 次模擬實驗（6 切法 $\times$ 5 情境 $\times$ $N=3$）的結果，依 RQ1、RQ2 排列。90 次中 \texttt{success} 61 次、\texttt{stalled\_no\_progress} 21 次、\texttt{stalled} 7 次、\texttt{max\_rounds} 1 次。除特別註明外，主分析使用成功完成變更的 61 次 run，溝通量以情境內排名百分位表示（第~\ref{sec:design} 章）；同時報告納入全部 90 次 run 的敏感度分析。中位數標準化、字元與 gzip 位元組兩種替代尺度的結果列於附錄~\ref{app:robust}。
+
+\subsection{RQ1：服務粒度對溝通量的影響}\label{sec:rq1}
+
+本節回答：在固定 6 位後端開發者時，不同服務切法是否改變跨團隊、團隊內與總溝通量；這些差異來自服務數，還是來自邊界位置；以及切法是否影響任務成功率。
+
+\subsubsection{各切法的溝通量}
+\paragraph{檢定方法}
+以六種切法為組別，對跨團隊、團隊內與總溝通量的情境內排名百分位做 Kruskal--Wallis 檢定，並以工作量（completion tokens）檢查溝通差異是否只是反映寫了較多程式碼。
+
+\paragraph{統計數字}
+檢定結果見表~\ref{tab:rq1_rank}，原始 tokens 中位數見表~\ref{tab:rq1_raw}，分布見圖~\ref{fig:rank_by_config}。
+\begin{itemize}
+    \item \textbf{跨團隊溝通量}：六種切法之間的差異未達 0.05 顯著水準（success：$H=10.68, p=0.058, \varepsilon^2=0.18$；全部 90 runs：$H=8.11, p=0.150$）。中位數由低到高為 G3b（0.31）、G2（0.37）、G2c（0.42）、G3（0.67）、G6（0.69）、G2b（0.73）。
+    \item \textbf{團隊內溝通量}：差異顯著（success：$H=25.45, p<0.001, \varepsilon^2=0.42$；全部：$H=30.94, p<0.001$）。最低的是 G6（0.18；每服務只有 1 人，原始值恆為 0），最高的是 G2c（0.81；4 人共用服務 ESOP）。
+    \item \textbf{總溝通量（跨＋內）}：只看成功的 run 時差異顯著（$H=14.27, p=0.014, \varepsilon^2=0.24$；G2c 最高 0.82、G3b 最低 0.29），納入失敗的 run 後不顯著（$H=6.74, p=0.240$）。兩種樣本的證據不一致。
+    \item \textbf{工作量}：completion tokens 在六種切法之間沒有顯著差異（$H=8.97, p=0.110$）。
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\caption{RQ1：各切法溝通量的情境內排名百分位中位數與 Kruskal--Wallis 檢定}
+\label{tab:rq1_rank}
+\begin{tabular}{l l cccccc ccc}
+\toprule
+指標 & 樣本 & G2 & G2b & G2c & G3b & G3 & G6 & $H$ & $p$ & $\varepsilon^2$ \\
+\midrule
+跨團隊 & success（61） & 0.37 & 0.73 & 0.42 & 0.31 & 0.67 & 0.69 & 10.68 & 0.058 & 0.18 \\
+跨團隊 & 全部（90） & 0.39 & 0.67 & 0.31 & 0.39 & 0.50 & 0.72 & 8.11 & 0.150 & 0.09 \\
+團隊內 & success（61） & 0.68 & 0.73 & 0.81 & 0.56 & 0.55 & 0.18 & 25.45 & \textbf{<0.001} & 0.42 \\
+團隊內 & 全部（90） & 0.61 & 0.67 & 0.78 & 0.56 & 0.44 & 0.17 & 30.94 & \textbf{<0.001} & 0.35 \\
+總量 & success（61） & 0.60 & 0.71 & 0.82 & 0.29 & 0.64 & 0.36 & 14.27 & \textbf{0.014} & 0.24 \\
+總量 & 全部（90） & 0.56 & 0.61 & 0.78 & 0.44 & 0.50 & 0.39 & 6.74 & 0.240 & 0.08 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{各切法成功 run 的原始溝通量與工作量中位數（tokens）}
+\label{tab:rq1_raw}
+\begin{tabular}{l c c r r r r}
+\toprule
+切法 & 服務數 $k$ & success & 跨團隊 & 團隊內 & 總量（跨＋內） & 工作量（completion） \\
+\midrule
+G2 & 2 & 12/15 & 5814 & 4242 & 9231 & 4905 \\
+G2b & 2 & 9/15 & 8948 & 5963 & 15757 & 7821 \\
+G2c & 2 & 9/15 & 3357 & 7694 & 8513 & 5092 \\
+G3b & 3 & 9/15 & 2475 & 2747 & 5369 & 3671 \\
+G3 & 3 & 9/15 & 5552 & 3525 & 10190 & 11497 \\
+G6 & 6 & 13/15 & 7373 & 0 & 7487 & 4081 \\
+\bottomrule
+\multicolumn{7}{l}{\footnotesize 原始值混合了五個情境的難度差異，切法之間的比較以表~\ref{tab:rq1_rank} 為準。}
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{mvp_supp/rank_by_config.png}
+\caption{各切法溝通量的情境內排名百分位（success，$n=61$）。橫線為中位數；橫軸標示服務數 $k$ 與五個情境的 $\ccross$ 合計 $\Sigma C$。}
+\label{fig:rank_by_config}
+\end{figure}
+
+\paragraph{結果解讀}
+團隊內溝通量隨切法改變，主要反映每個服務有幾個人：只有 1 人的 G6 沒有團隊內溝通，4 人共用一個服務的 G2c 最多。跨團隊溝通量在六種切法之間的差異沒有達到顯著，但排序並不隨服務數走：最少的 G3b 與最多的 G2b 一個是 3 個服務、一個是 2 個服務。總溝通量是否隨切法改變，取決於是否納入失敗的 run，本研究不能下結論。
+
+\subsubsection{服務數與邊界位置}\label{sec:k_vs_boundary}
+
+本小節把跨團隊溝通量的差異拆成兩部分：服務數相同、邊界不同的切法之間的差距，與服務數不同的切法之間的差距。
+
+\paragraph{檢定方法}
+(1) 只依服務數 $k$ 把六種切法分成三組（$k=2$：G2、G2b、G2c；$k=3$：G3、G3b；$k=6$：G6），做 Kruskal--Wallis 檢定；(2) 以 Mann--Whitney U 檢定比較服務數相同的配對；(3) 描述性比較兩類配對的排名百分位中位數差距。
+
+\paragraph{統計數字}
+\begin{itemize}
+    \item \textbf{只看服務數}：三組之間沒有差異（$H=1.30, p=0.522, \varepsilon^2=0.02$；全部 90 runs：$H=3.89, p=0.143$）。各組中位數為 $k=2$：0.50（$n=30$）、$k=3$：0.34（$n=18$）、$k=6$：0.69（$n=13$），不是單調關係。
+    \item \textbf{服務數相同、邊界不同}：G2 與 G2b 都是 2 個服務、每服務 3 人，中位數為 0.37 與 0.73（$p=0.039$）；G3 與 G3b 都是 3 個服務、每服務 2 人，中位數為 0.67 與 0.31（$p=0.051$）。G2 與 G2c（0.37 與 0.42，$p=0.943$）、G2b 與 G2c（$p=0.133$）沒有差異。
+    \item \textbf{兩類差距的比較}：服務數相同的 4 個配對，中位數差距的中位數為 0.33；服務數不同的 11 個配對為 0.25。服務數差最多的 G2 與 G6 相差 0.32（0.37 與 0.69，$p=0.165$）。
+\end{itemize}
+G3 與 G3b 在各情境的原始值見表~\ref{tab:h4_g3_g3b}：兩者理論上只在 S0（$\ccross$ 2 對 1）與 S3c（1 對 0）不同，實測差異也集中在這兩個情境。單一情境內每組最多 3 個 run，無法單獨檢定。
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\caption{G3 與 G3b（皆為 $k=3$、每服務 2 人）在各情境的跨團隊與總溝通量（success，tokens）}
+\label{tab:h4_g3_g3b}
+\begin{tabular}{l c c c c}
+\toprule
+情境 & 理論 $\ccross$（G3／G3b） & success $n$ & 跨團隊中位數 & 總量中位數 \\
+\midrule
+S0 & 2／1 & 2／2 & 8086／1320 & 15806／2870 \\
+S1a & 2／2 & 2／2 & 17272／8193 & 21602／11020 \\
+S2 & 1／1 & 1／1 & 5552／4915 & 13011／7982 \\
+S3c & 1／0 & 3／3 & 302／0 & 3332／2747 \\
+S5 & 1／1 & 1／1 & 13884／27475 & 17409／58782 \\
+\midrule
+全部情境（排名百分位） & — & 9／9 & 0.67／0.31（$p=0.051$） & 0.64／0.29 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{結果解讀}
+在開發人數固定時，只知道切成幾個服務，無法判斷跨團隊溝通會多還是少；服務數相同的切法之間反而出現了最大的差距。G2 對 G2b、G3 對 G3b 這兩組配對都是把座位 S 與訂單 O 放在同一服務的一方溝通較少，與理論 $\ccross$ 的方向一致（第~\ref{sec:rq2} 節）。這兩組比較都是事前規劃的配對，但 G3 對 G3b 的 $p=0.051$ 未達 0.05，而且沒有做多重比較校正。另外，若把六種切法依五個情境的 $\ccross$ 合計分成「7」（G2b、G3、G6）與「4 或 5」（G2、G2c、G3b）兩組，中位數為 0.71 與 0.32（$p=0.005$）；這個分組是看過資料後才決定的，只能當探索性觀察。
+
+\subsubsection{成功率與完成輪數}
+
+\paragraph{檢定方法}
+以 10000 次置換 $\chi^2$ 檢定比較六種切法及五種情境之間的成功率，並以 Kruskal--Wallis 檢定比較成功 run 所需輪數。
+
+\paragraph{統計數字}
+各切法成功數為 G2 12/15、G2b 9/15、G2c 9/15、G3 9/15、G3b 9/15、G6 13/15，差異不顯著（$\chi^2=5.14, p=0.444$）。各情境成功數為 S0 11/18、S1a 14/18、S2 8/18、S3c 16/18、S5 12/18（$p=0.060$）。成功 run 的完成輪數中位數為 3 到 5 輪，切法之間沒有顯著差異（$H=10.00, p=0.075$）。各格成功數見表~\ref{tab:success_summary} 與圖~\ref{fig:success_heatmap}。
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{各切法與各情境成功次數（每格 $N=3$）及失敗結局}
+\label{tab:success_summary}
+\begin{tabular}{l ccccc c ccc}
+\toprule
+切法 & S0 & S1a & S2 & S3c & S5 & 合計 & \texttt{stalled} & \texttt{stalled\_no\_progress} & \texttt{max\_rounds} \\
+\midrule
+G2 & 1/3 & 3/3 & 2/3 & 3/3 & 3/3 & 12/15 & 1 & 2 & 0 \\
+G2b & 3/3 & 2/3 & 1/3 & 1/3 & 2/3 & 9/15 & 3 & 3 & 0 \\
+G2c & 2/3 & 2/3 & 0/3 & 3/3 & 2/3 & 9/15 & 1 & 4 & 1 \\
+G3 & 2/3 & 2/3 & 1/3 & 3/3 & 1/3 & 9/15 & 0 & 6 & 0 \\
+G3b & 2/3 & 2/3 & 1/3 & 3/3 & 1/3 & 9/15 & 1 & 5 & 0 \\
+G6 & 1/3 & 3/3 & 3/3 & 3/3 & 3/3 & 13/15 & 1 & 1 & 0 \\
+\midrule
+合計 & 11/18 & 14/18 & 8/18 & 16/18 & 12/18 & 61/90 & 7 & 21 & 1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.6\textwidth]{mvp_supp/success_heatmap.png}
+\caption{各「切法 $\times$ 情境」實驗格之成功次數（每格 $N=3$）。}
+\label{fig:success_heatmap}
+\end{figure}
+
+\paragraph{結果解讀}
+在每格 $N=3$ 的樣本規模下，沒有證據顯示切法改變任務成功率或完成輪數。S2 與 S0 失敗較多；G2b 在 S3c 的 3 次中有 2 次失敗，是 S3c 僅有的失敗，第~\ref{sec:qual} 章分析其原因。
+
+\subsection{RQ2：事前指標的預測力}\label{sec:rq2}
+
+本節比較三個寫程式前就能算出的指標，哪一個能預測跨團隊溝通量：服務數 $k$、整套系統的靜態介面大小 $I(\pi)$，以及針對單次變更的 $\ccross$。另外估計跨團隊與團隊內的邊際溝通量，並檢視預測失準的情境。
+
+\subsubsection{三個指標與跨團隊溝通量的相關}
+\paragraph{檢定方法}
+計算各指標與跨團隊溝通量排名百分位的 Spearman $\rho$。$k$ 與 $I(\pi)$ 是切法的性質，在全部情境計算。$\ccross$ 在 S2、S5 中六種切法都相同，在 S1a 只有 G2c 不同；把這些情境混進來，相關會被「$\ccross$ 不變、溝通量隨機變動」的資料稀釋。因此主要檢驗只在 $\ccross$ 隨切法改變、且改變不只來自單一切法的 S0 與 S3c 內進行；S1a 另外報告。
+
+\paragraph{統計數字}
+結果見表~\ref{tab:predictors} 與圖~\ref{fig:predictors}。
+\begin{itemize}
+    \item \textbf{服務數 $k$}：$\rho=0.02$（$p=0.859$，$n=61$）；納入失敗 run 為 $\rho=0.16$（$p=0.140$）。
+    \item \textbf{靜態介面大小 $I(\pi)$}：$\rho=-0.07$（$p=0.602$）；納入失敗 run 為 $\rho=0.12$（$p=0.263$）。
+    \item \textbf{$\ccross$（S0＋S3c 情境內）}：$\rho=0.53$（$p=0.005$，$n=27$）；納入失敗 run 為 $\rho=0.47$（$p=0.004$，$n=36$）。
+    \item \textbf{$\ccross$（S1a）}：$\rho=0.00$（$p=1.000$，$n=14$）；納入失敗 run 為 $\rho=0.13$（$p=0.609$，$n=18$）。
+\end{itemize}
+把五個情境全部放在一起時，$\ccross$ 的相關為 $\rho=0.24$（$p=0.063$）；納入失敗 run 為 $\rho=0.23$（$p=0.029$）。
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{三個事前指標與跨團隊溝通量（情境內排名百分位）的 Spearman $\rho$}
+\label{tab:predictors}
+\begin{tabular}{l l c c}
+\toprule
+指標 & 計算範圍 & success：$\rho$（$p$, $n$） & 全部：$\rho$（$p$, $n$） \\
+\midrule
+服務數 $k$ & 全部情境 & 0.02（0.859, 61） & 0.16（0.140, 90） \\
+靜態介面大小 $I(\pi)$ & 全部情境 & $-0.07$（0.602, 61） & 0.12（0.263, 90） \\
+$\ccross$ & S0＋S3c 情境內 & \textbf{0.53}（0.005, 27） & \textbf{0.47}（0.004, 36） \\
+$\ccross$ & S1a & 0.00（1.000, 14） & 0.13（0.609, 18） \\
+$\ccross$ & 全部情境 & 0.24（0.063, 61） & 0.23（0.029, 90） \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{mvp_supp/predictors.png}
+\caption{三個事前指標與跨團隊溝通量（情境內排名百分位，success）。左：服務數 $k$；中：靜態介面大小 $I(\pi)$；右：S0 與 S3c 內的 $\ccross$。黑線連接各指標值的中位數。}
+\label{fig:predictors}
+\end{figure}
+
+\paragraph{結果解讀}
+常被當成粒度代表的兩個系統層級指標，服務數與整套系統要公開的介面元素數，都預測不了跨團隊溝通量。能預測的是針對單次變更、從依賴圖算出「有幾個外部服務要被通知」的 $\ccross$：在它會隨切法改變的 S0 與 S3c 中，$\ccross$ 越高，跨團隊溝通越多。
+
+S1a 是例外：G2c 把活動 E 與訂單 O 放進同一服務，使 S1a 的 $\ccross$ 從 2 降為 1，但實測沒有跟著變（$\rho=0$）。S1a 是未宣告的 API 破壞，發現問題的是 FE，FE 必須先從錯誤訊息一路往回查是哪個服務改了什麼。本研究推測此時溝通量取決於排查路徑，而不是依賴圖上要通知幾個服務。這個推測只根據一個情境、14 個 run，而且 $\ccross$ 只有 G2c 不同，需要更多未宣告變更的情境驗證。
+
+\subsubsection{跨團隊與團隊內的邊際溝通量（\texorpdfstring{$\alpha$、$\beta$}{alpha, beta}）}
+
+本小節估計多通知一個外部服務（$\alpha$）與多協調一位同服務隊友（$\beta$）各增加多少溝通量，估計方式見第~\ref{sec:design} 章的模型 A 與模型 C。
+
+\paragraph{統計數字}
+結果列於表~\ref{tab:h5_weights}。在 tokens 尺度、success 樣本下，模型 C 估得 $\alpha = 175$ [95\% CI: $-4{,}105$, $4{,}479$]、$\beta = -496$ [$-2{,}211$, 991]，模型 A 估得 $\alpha - \beta = 672$ [$-4{,}581$, $6{,}003$]，bootstrap 樣本中 $P(\alpha > \beta) = 0.59$。納入失敗 run 時 $\alpha = 3{,}285$ [$-1{,}364$, $7{,}735$]，$P(\alpha > \beta) = 0.82$。六種組合中，只有 gzip 位元組、全部 runs 的 $\alpha$ 與 $\beta$ 區間都不含 0（$\alpha=3{,}553$、$\beta=1{,}858$），其比值 $\alpha/\beta = 1.9$ [$-0.2$, 15.7] 仍無法確定。
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\caption{模型 A 與模型 C 之邊際溝通量估計（stratified bootstrap 4000 次，95\% CI）}
+\label{tab:h5_weights}
+\begin{tabular}{l l c c c c c}
+\toprule
+量法 & 樣本 & 模型 A：$\alpha-\beta$ & 模型 C：$\alpha$ & 模型 C：$\beta$ & $\alpha/\beta$ & $P(\alpha>\beta)$ \\
+\midrule
+tokens & success & 672 [$-4581$, 6003] & 175 [$-4105$, 4479] & $-496$ [$-2211$, 991] & $\beta$ 含 0，無法定義 & 0.59 \\
+tokens & 全部 & 2574 [$-2818$, 7644] & 3285 [$-1364$, 7735] & 711 [$-1218$, 2612] & $\beta$ 含 0，無法定義 & 0.82 \\
+字元 & success & 1016 [$-18044$, 20332] & $-506$ [$-16160$, 15172] & $-1522$ [$-7598$, 3787] & $\beta$ 含 0，無法定義 & 0.54 \\
+字元 & 全部 & 7920 [$-11510$, 26339] & 10769 [$-6231$, 26982] & 2849 [$-4057$, 9679] & $\beta$ 含 0，無法定義 & 0.79 \\
+gzip & success & 1247 [$-2076$, 4533] & 1655 [$-714$, 4064] & 408 [$-868$, 1647] & $\beta$ 含 0，無法定義 & 0.75 \\
+gzip & 全部 & 1695 [$-1985$, 5243] & 3553 [939, 6123] & 1858 [5, 3852] & 1.9 [$-0.2$, 15.7] & 0.81 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{結果解讀}
+在目前的資料下，無法估出「多通知一個外部服務」與「多協調一位隊友」各要多少溝通量。這不與上一小節矛盾：$\rho$ 只看排序，模型 C 用的是原始 tokens，會被少數極端值左右（例如 S5 的 G3b 有一個總量 58,782 tokens 的 run）；而且 $\alpha$、$\beta$ 只能靠 S0、S1a、S3c 三個情境內的變化估計，每格成功 run 只有 0 到 3 個。
+
+\subsubsection{預測失準的情境}\label{sec:rq2_resid}
+
+本小節以模型 B 的殘差，檢視公式在哪些情境低估或高估了實測總溝通量，並比較行為變更與結構變更。
+
+\paragraph{檢定方法}
+以不含截距與情境固定效果的模型 B（$\hat{C} = \alpha\,\ccross + \beta\,\cintra$）直接擬合實測總量（若加入情境固定效果，單一行為情境 S3c 的殘差會被情境項完全吸收），計算 $\text{殘差} = \text{實測} - \text{預測}$（正值代表公式低估），再以 Mann--Whitney U 檢定比較行為變更與結構變更的殘差分布。
+
+\paragraph{統計數字}
+本實驗的行為變更\textbf{只有 S3c 一個情境}，「變更類型」與「情境」完全混淆，以下只具描述意義。模型 B 於 success tokens 擬合得 $\alpha=9{,}591$、$\beta=3{,}210$。行為變更（S3c，$n=16$）的殘差中位數為 $-1{,}596$ tokens，結構變更（$n=45$）同為 $-1{,}596$ tokens，差異不顯著（success $p=0.617$；全部 $p=0.477$；字元與 gzip 尺度 $p$ 介於 0.452 與 0.812）。各情境殘差中位數為 S0（$-8{,}971$）、S1a（$-5{,}465$）、S3c（$-1{,}596$）、S2（$+860$）與 S5（$+6{,}992$），見圖~\ref{fig:h3_residuals}。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.42\textwidth]{mvp_supp/h3_residuals.png}
+\caption{模型 B 殘差依情境分布（tokens，success；橫線為各情境中位數）。正值代表公式低估。}
+\label{fig:h3_residuals}
+\end{figure}
+
+\paragraph{結果解讀}
+公式低估最多的是外部系統擅改格式的 S5，其次是 S2；行為變更 S3c 的殘差並沒有大於結構變更。這不代表公式能準確預測語意變更：S3c 只是單一且相對單純的業務規則修改，變更類型與情境難度完全混淆。
+
+\subsection{第二個模型的對照}\label{sec:qwen}
+
+為了檢查結果是否只是單一模型的特性，本研究以第二個模型 Qwen3.8 Flash Next 重跑 G2、G3、G3b、G6 四種切法$\times$ 5 情境 $\times$ 3 個 seed，共 60 次；平台、情境、隱藏測試與參數都沒有改。G2b、G2c 沒有用這個模型跑。
+
+Qwen 的成功率較高（55/60），5 次失敗全是 \texttt{max\_rounds}。以同樣的排名百分位分析（success，$n=55$）：
+\begin{itemize}
+    \item $\ccross$ 在 S0＋S3c 情境內的相關為 $\rho=0.56$（$p=0.004$，$n=24$），與主模型一致；
+    \item $I(\pi)$ 的相關為 $\rho=0.18$（$p=0.198$），與主模型一致，不顯著；
+    \item G3 與 G3b 的跨團隊中位數為 0.67 與 0.29（$p=0.035$），方向與主模型相同；
+    \item 服務數 $k$ 的相關為 $\rho=0.29$（$p=0.035$），與主模型不同。但 Qwen 只跑了 4 種切法，$k=2$ 只有 G2、$k=6$ 只有 G6，而 G6 的五情境 $\ccross$ 合計（7）也高於 G2（5），所以在這組資料中，服務數的效果與 $\ccross$ 的效果分不開；
+    \item 團隊內溝通量隨切法改變（$H=15.68, p=0.001$），總溝通量沒有（$H=2.24, p=0.523$）。
+\end{itemize}
+Qwen 的資料支持「$\ccross$ 能預測、$I(\pi)$ 不能預測」與「同服務數的 G3 與 G3b 有差距」；「服務數不能預測」只能由包含 6 種切法的主模型資料支持。
+
+% ==================== 7. 失敗分析（質性） ====================
+\section{失敗分析（質性）}\label{sec:qual}
+
+本章分析 29 個未通過隱藏測試的 run（G2、G3、G3b、G6 共 17 個，G2b 與 G2c 共 12 個）：檢視事件紀錄與代理人對話逐字稿，歸納失敗類型，並描述 S3c 中層級轉述的情形。
+
+\subsection{失敗類別與分布}
+
+針對全部 29 個非 \texttt{success} 的 run（7 個 \texttt{stalled}、21 個 \texttt{stalled\_no\_progress}、1 個 \texttt{max\_rounds}），以開放編碼（open coding）歸納為 6 類。G2、G3、G3b、G6 的 17 個 run 由單一研究者編碼；G2b 與 G2c 的 12 個 run 先由另一個 LLM 依同一套類別讀取事件紀錄與逐字稿做初步編碼，研究者再對照事件紀錄抽查。此分類屬初步結果。各類別名稱、定義與件數如表~\ref{tab:qual_cats} 所示。
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{全部 29 個失敗 run 之質性分類與件數統計（括號內為 G2、G3、G3b、G6／G2b、G2c 的件數）}
+\label{tab:qual_cats}
+\begin{tabularx}{\textwidth}{l c X}
+\toprule
+類別 & 件數 & 核心現象定義 \\
+\midrule
+1. 沒通知下游 & 4（2／2） & 完成或局部修改後未發送訊息通知相關下游，或負責轉述的 lead 沒有轉達，導致對方未被喚醒（\texttt{S0\_G2\_full\_s2}、\texttt{S0\_G3\_full\_s3}、\texttt{S3c\_G2b\_full\_s1}、\texttt{S3c\_G2b\_full\_s3}）。 \\
+2. 沒動手就 \texttt{done} & 2（1／1） & 全程未對自身程式碼進行任何修改，即宣稱完成並呼叫 \texttt{done} 休眠（\texttt{S0\_G6\_full\_s3}、\texttt{S0\_G2c\_full\_s2}）。 \\
+3. 語意誤解 & 1（1／0） & 對欄位單位產生錯誤解讀，例如將 \texttt{"3800.00"} 轉換為以「分」為單位的 \texttt{380000}（\texttt{S1a\_G3b\_full\_s2}）。 \\
+4. 原地打轉、不求助 & 15（8／7） & 未完成改碼、也未送出有效訊息，在可讀範圍內反覆搜尋或重跑測試，直到連續 3 輪無進展而停滯，或跑滿 30 輪。 \\
+5. 改壞自身既有流程 & 6（5／1） & 集中於 S2：O 雖理解需求，但在 \texttt{write\_file}／\texttt{edit\_file} 修改過程中刪缺模型或改壞自身購票流程（\texttt{regression} 失敗）後修不回來。 \\
+6. 查出原因卻未轉知就 \texttt{done} & 1（0／1） & 接到跨團隊回報並查出問題在同服務隊友的區塊後，沒有通知隊友、也沒有回覆回報者，就在測試仍失敗時呼叫 \texttt{done}（\texttt{S5\_G2b\_full\_s3}）。 \\
+\midrule
+合計 & 29 & 7 個 \texttt{stalled}、21 個 \texttt{stalled\_no\_progress}、1 個 \texttt{max\_rounds} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{第 4 類「原地打轉、不求助」的型態}
+
+第 4 類是最常見的失敗。G2、G3、G3b、G6 的 8 個案例可分為兩種型態：
+\begin{enumerate}
+    \item \textbf{原地打轉、不求助（7 件）}：包括 \texttt{S0\_G2\_full\_s1}、\texttt{S0\_G3b\_full\_s3}、\texttt{S0\_G6\_full\_s1}、\texttt{S5\_G3\_full\_s1}、\texttt{S5\_G3\_full\_s3}、\texttt{S5\_G3b\_\allowbreak full\_s1} 與 \texttt{S5\_G3b\_\allowbreak full\_s3}。這些代理人遇到無法讀取的邊界檔案（如想尋找不在權限內的 \texttt{fe\_view} 或嘗試追查已開放之 \texttt{runtime.py} 所 import 的 \texttt{domain/spec.py}）遭隔離規則合理拒絕後，並未轉而使用 \texttt{send\_message} 向負責區塊溝通或詢問，反而在接下來數輪至十餘輪中反覆在有限的可讀目錄內呼叫 \texttt{search}（單 run 達 11 至 96 次）、重讀同一份合約（32 次）或重跑快取的 \texttt{run\_tests}，全程發出 0 則求援／協作訊息直到觸發連續 3 輪無進展停滯。這本質上屬於「該跨邊界溝通卻拒絕溝通」的協作失能現象，而非工具缺陷。
+    \item \textbf{收件人名稱混淆（1 件，\texttt{S1a\_G3\_full\_s3}）}：FE 代理人從錯誤訊息與合約判斷出問題在於 ES 服務的 \texttt{TicketType.price}，但在第 3–6 輪連續 16 次將服務群組名稱 \texttt{"ES"} 傳入 \texttt{send\_message} 作為收件對象。雖然工具每次皆明確回覆錯誤提示列出跨頻道可收件人代號（\texttt{M, E, S, O, P, N}），FE 仍未改寫而重複發送直到停滯。相較於成功對照案 \texttt{S1a\_G3b\_full\_s1} 中 FE 遇到 \texttt{"EP"} 失敗後立刻依提示改寄 \texttt{E}，此例顯示平台中 \texttt{read\_contract} 使用服務名、\texttt{send\_message} 使用代理人代號的命名不一致，會干擾部分執行軌跡（見第~\ref{sec:validity} 章）。
+\end{enumerate}
+G2b 與 G2c 的 7 個案例中，5 個屬於第一種型態（\texttt{S1a\_G2b\_full\_s2}、\texttt{S1a\_G2c\_full\_s1}、\texttt{S2\_G2b\_full\_s1}、\texttt{S2\_G2c\_full\_s2}、\texttt{S5\_G2c\_full\_s2}），另有兩個變化：
+\begin{itemize}
+    \item \textbf{寄錯頻道（\texttt{S2\_G2b\_full\_s2}）}：O 改完 \texttt{Order} 後，自述要「發送訊息給 FE 區塊」，實際上在第 2 至 10 輪以 \texttt{team} 頻道對同服務隊友 P、N 發出 14 則公告，沒有任何一則 \texttt{cross} 訊息寄給 FE，FE 始終沒有被喚醒。
+    \item \textbf{忙碌但無進展（\texttt{S2\_G2c\_full\_s3}，\texttt{max\_rounds}）}：O 在第 5 輪建立一個暫存檢查檔，之後反覆覆寫這個檔案並大量搜尋（\texttt{search} 126 次），沒有修改正式程式碼也沒有發訊息。由於每輪都有改檔，沒有觸發「無進展」的停止條件，一直跑滿 30 輪。
+\end{itemize}
+
+\subsection{代表個案摘要}
+
+以下挑選 3 個最具代表性的失敗個案摘要其經過（並對照成功個案）：
+
+\paragraph{個案 A：\texttt{S0\_G2\_full\_s2}（類別 1：沒通知下游｜6 輪 \texttt{stalled}）}
+S 依需求在 \texttt{SeatLock} 加入 \texttt{server\_temp} 並於 \texttt{team} 頻道通知同服務的 O，訊息末句提及前端 \texttt{fe\_view.order\_summary} 需接手該欄位。O 隨後順利改完 \texttt{Order}、通過本地 \texttt{run\_tests} 並呼叫 \texttt{publish\_contract} 發布新合約，然而在最後呼叫 \texttt{done} 時卻在心智紀錄寫道：「\textit{Tests pass. Now publish the new contract so other teams (FE) see the new `server\_temp` field.}」以及「等 FE 處理前端。」O 誤以為發布合約即等同於通知下游，S 與 O 全程未發送任何一則 \texttt{cross} 訊息給 FE，致使 FE 從未被喚醒而失敗。這反映出「被動文件更新」無法替代「主動事件／訊息通知」。
+
+\paragraph{個案 B：\texttt{S5\_G3b\_full\_s1}（類別 4：原地打轉、不求助｜21 輪 \texttt{stalled\_no\_progress}）}
+FE 執行測試發現發票驗證錯誤後，於第 2 輪誤將問題通報給 EP 服務的 E 並休眠。E 讀取同服務隊友 P 的 \texttt{blocks/P/logic.py} 後，其實早在第 5 輪的搜尋結果中就已看見明確註解（\texttt{GOV\_FORMAT=v2} 缺 \texttt{carrier\_code} 時會在此失敗），甚至在第 14 輪自述：「P 的 \texttt{charge()} 會呼叫 \texttt{gov.issue\_invoice}，然後用 \texttt{GovInvoiceResponse} 嚴格驗證 v1 格式（含 \texttt{carrier\_code}）…我先確認 \texttt{runtime.py} 與 \texttt{spec} 的完整內容」。然而，E 明知問題發生在同服務隊友 P 身上，既不透過 \texttt{team} 頻道請 P 修改，也不回覆 FE，反而執著於越權讀取受隔離的 \texttt{domain/spec.py}（被拒 4 次）並於第 4 至第 20 輪反覆呼叫 \texttt{search} 高達 96 次（觸發 \texttt{loop\_guard} 7 次），最終在 0 修改、0 回覆下停滯。
+
+\paragraph{個案 C：\texttt{S2\_G3b\_full\_s1}（類別 5：改壞自身既有流程｜19 輪 \texttt{stalled\_no\_progress}）}
+與上述失敗不同，本例中 O 的跨團隊溝通正常且已在第 9 輪獲得 FE 明確回覆對齊欄位的方式（\texttt{order["total\_amount"]\allowbreak["amount"]} 與 \texttt{currency}）。但 O 隨後在實作階段連續以 \texttt{write\_file} 整檔覆寫自身模組 4 次（再以 \texttt{edit\_file} 修補 6 次），過程中先後漏寫 \texttt{reset\_state()}、刪除 \texttt{Ctx} 與 \texttt{UserRef}，並使重寫後的訂單金額預設為 0 而觸發金流報錯 \texttt{[P] 扣款金額必須大於 0：0}。O 未檢查自己覆寫後的加總邏輯，反而將錯誤歸因於測試端（第 11 輪：「\textit{The test client `fe\_client.py` sends `total\_amount` as a plain int (legacy).}」），接著嘗試越權讀 \texttt{fe\_client.py} 與 \texttt{spec.py} 被拒後，在 52 次搜尋中停滯。對照同一格成功的 \texttt{S2\_G3b\_full\_s2}，成功關鍵在於 O 嚴格使用 \texttt{edit\_file} 進行局部修改，保留原有模型與計價邏輯使回歸測試始終通過，再通知 FE 完成對接。
+
+\subsection{層級轉述的觀察（S3c）}
+
+S3c 啟用「跨團隊只能由各服務 lead 發言」的規則，用來觀察經過轉述時，最後接收方 O 收到的變更資訊是否完整。
+
+\paragraph{檢定方法}
+檢視 S3c（\texttt{hierarchy=True}）全部 18 個 run 之事件紀錄，確認實際經過的轉述層數與 O 所收到的檢查清單命中率（保真度 \%），做描述性與個案比較。
+
+\paragraph{統計數字}
+依系統設定，S 與 O 同屬一個服務時（G2、G2c、G3b），轉述層數為 0，訊息經 \texttt{team} 頻道傳給 O；G6 中人人皆為獨立服務的 lead，轉述層數亦為 0（S 透過 \texttt{cross} 直接傳給 O）。S 與 O 分屬不同服務、且 S 不是服務 lead 時出現 1 層轉述：G3 為 S $\xrightarrow{\text{team}}$ E $\xrightarrow{\text{cross}}$ O，G2b 為 S $\xrightarrow{\text{team}}$ M $\xrightarrow{\text{cross}}$ O。表~\ref{tab:h6_fidelity} 列出全部 18 個 run：0 層轉述的 12 個 run 全數成功，保真度皆為 100\%。1 層轉述的 6 個 run 中，G3 的 3 個都有轉述到 O（保真度 100\%、100\%、75\%），G2b 只有 1 個轉述到 O（100\%）；另外 2 個（\texttt{S3c\_G2b\_full\_s1}、\texttt{S3c\_G2b\_full\_s3}）中，S 已在 \texttt{team} 頻道請 lead M 轉告 O，訊息寫明單次最多 4 席與分批、回滾的要求，但 M 只在 \texttt{team} 頻道回覆隊友 E 與 S（例如「我會等 O 確認」），從未發出 \texttt{cross} 訊息，O 全程沒有被喚醒，兩個 run 都以 \texttt{stalled} 結束。
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{情境 S3c 全部 18 個 run 之轉述層數與資訊保真度}
+\label{tab:h6_fidelity}
+\begin{tabular}{l l c l c l}
+\toprule
+Run ID & 切法 & 轉述層數 & 結果 & 保真度 (\%) & O 收到的訊息來源 \\
+\midrule
+\texttt{S3c\_G2\_full\_s1..s3}（3 例） & G2 & 0 & \texttt{success} & 100, 100, 100 & S（team）$\times 1$ \\
+\texttt{S3c\_G2c\_full\_s1..s3}（3 例） & G2c & 0 & \texttt{success} & 100, 100, 100 & E（team）$\times 1$ \\
+\texttt{S3c\_G3b\_full\_s1..s3}（3 例） & G3b & 0 & \texttt{success} & 100, 100, 100 & S（team）$\times 1$ \\
+\texttt{S3c\_G6\_full\_s1..s3}（3 例） & G6 & 0 & \texttt{success} & 100, 100, 100 & S（cross）$\times 1$ \\
+\texttt{S3c\_G3\_full\_s1} & G3 & 1 & \texttt{success} & 100 & E（cross）$\times 1$ \\
+\texttt{S3c\_G3\_full\_s2} & G3 & 1 & \texttt{success} & 100 & E（cross）$\times 1$ \\
+\texttt{S3c\_G3\_full\_s3} & G3 & 1 & \texttt{success} & \textbf{75} & E（cross）$\times 1$ \\
+\texttt{S3c\_G2b\_full\_s1} & G2b & 1 & \texttt{stalled} & \textbf{0} & （無） \\
+\texttt{S3c\_G2b\_full\_s2} & G2b & 1 & \texttt{success} & 100 & M（cross）$\times 2$ \\
+\texttt{S3c\_G2b\_full\_s3} & G2b & 1 & \texttt{stalled} & \textbf{0} & （無） \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{結果解讀}
+需要轉述的 6 個 run 中，有 2 個訊息根本沒有到達 O，1 個少了一項規則；不需要轉述的 12 個 run 都完整收到並成功。失敗的兩例不是轉述內容走樣，而是負責轉述的 lead 收到請求後沒有轉達。這與 \citet{lercher2024} 所說的「溝通受到組織層級影響」方向一致，但本設計最多只有 1 層轉述、每種切法只有 3 個 run，只能當描述性觀察。
+
+% ==================== 8. 消融實驗 ====================
+\section{消融實驗}
+
+本章針對 S0 情境進行消融實驗（ablation study），檢驗模擬平台中的三項核心機制——公開合約、提問能力與 context 隔離——在移除後溝通量與成功率如何變化。
+
+\subsection{實驗設定與描述統計}
+
+消融實驗固定於 S0 情境，針對兩個極端切法 G2（$k=2$）與 G6（$k=6$），分別測試四種條件：(1) 完整版（沿用主實驗的 S0\_G2 與 S0\_G6 各 3 次）；(2) 無合約（\texttt{no\_contracts}，移除 \texttt{read\_contract} 與 \texttt{publish\_contract}）；(3) 不能提問（\texttt{no\_questions}，訊息種類限用 \texttt{announce}）；(4) 無隔離（\texttt{no\_isolation}，全體可讀全部服務程式碼）。共計 $2 \times 4 \times 3 = 24$ 次實驗。由於每格僅有 $N=3$ 且完整版基準組 S0 的成功率偏低（G2 與 G6 皆僅 1/3 成功），以下全部數據（含失敗 run）\textbf{僅作描述統計，不進行推論檢定}。
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.2pt}
+\caption{消融實驗結果（S0 情境，每格 $N=3$ 含失敗 run，tokens 取中位數）}
+\label{tab:ablation_all}
+\begin{tabular}{l l c c r r r r c c}
+\toprule
+切法 & 條件 & 成功 & 輪數 & 跨團隊 & 跨團隊訊息 & 團隊內 & 提問數 & \texttt{run\_tests} 失敗/總次 & \texttt{denied} 合計 \\
+\midrule
+G2 & 完整（主實驗） & 1/3 & 6 & 0 & 0 & 4630 & 0 & 0/5 & 4 \\
+G2 & 無合約 & 1/3 & 5 & 0 & 0 & 2270 & 0 & 1/10 & 2 \\
+G2 & 不能提問 & 3/3 & 6 & 2365 & 287 & 4153 & 0 & 0/12 & 8 \\
+G2 & 無隔離 & 3/3 & 4 & 1373 & 164 & 1571 & 0 & 0/9 & 3 \\
+\midrule
+G6 & 完整（主實驗） & 1/3 & 5 & 16113 & 1043 & 0 & 2 & 0/13 & 0 \\
+G6 & 無合約 & 3/3 & 5 & 1652 & 1410 & 0 & 2 & 1/22 & 4 \\
+G6 & 不能提問 & 2/3 & 5 & 2005 & 346 & 2023 & 0 & 1/14 & 6 \\
+G6 & 無隔離 & 2/3 & 5 & 3682 & 315 & 0 & 0 & 0/8 & 4 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{消融實驗下之粒度效應變化（G6 與 G2 的跨團隊 tokens 中位數差）}
+\label{tab:ablation_diff}
+\begin{tabular}{l r r r}
+\toprule
+條件 & G2 中位數 & G6 中位數 & G6 $-$ G2 差距 \\
+\midrule
+完整（主實驗） & 0 & 16113 & 16113 \\
+無合約 & 0 & 1652 & 1652 \\
+不能提問 & 2365 & 2005 & -360 \\
+無隔離 & 1373 & 3682 & 2309 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.58\textwidth]{ablation_v2/ablation.png}
+\caption{消融實驗（S0 情境，G2 與 G6）各條件之跨團隊與團隊內溝通量分布（橫線為中位數，圓點為 success、叉號為失敗 run）。}
+\label{fig:ablation}
+\end{figure}
+
+\subsection{描述性觀察}
+
+由表~\ref{tab:ablation_all}、表~\ref{tab:ablation_diff} 與圖~\ref{fig:ablation} 可觀察到三項初步趨勢：
+\begin{enumerate}
+    \item \textbf{移除合約（\texttt{no\_contracts}）}：在 G6 下，跨團隊總溝通量中位數從完整版的 16,113 tokens 大幅降至 1,652 tokens（主因是少了大量讀取 OpenAPI／AsyncAPI 合約的 token），而「跨團隊訊息」中位數則由 1,043 略增至 1,410 tokens（G6 成功率由 1/3 升為 3/3）。沒有合約時，代理人並未大量改用訊息溝通；完整版的跨團隊量有很大一部分來自重複讀取合約（G6 完整版另含一個跨團隊 44,958 tokens 的失敗離群 run）。
+    \item \textbf{禁止提問（\texttt{no\_questions}）}：G2 與 G6 的成功率都未低於完整版（G2 為 3/3、G6 為 2/3），可見測試失敗次數也沒有明顯增加；只能發 \texttt{announce} 時，部分代理人會直接把欄位規格公告出來。
+    \item \textbf{移除 context 隔離（\texttt{no\_isolation}）}：G6 與 G2 的跨團隊 tokens 中位數差距從完整版的 $+16,113$ 縮小至 $+2,309$，方向上與「移除資訊隔離後粒度效應大幅減弱」相符；然而，因完整版 S0\_G2 僅 1/3 成功且兩個失敗 run 之跨團隊量恰為 0（導致 G2 中位數被拉至 0），此差距擴大高度受基準組失敗雜訊影響，不宜作為確定結論。
+\end{enumerate}
+
+% ==================== 9. 討論 ====================
+\section{討論}
+
+本章僅依據前述理論窮舉與實測可推得的證據，討論研究結果對微服務切分決策的意涵、理論指標的強項與盲點，以及與 \citet{lercher2024} 實務訪談的對照。
+
+\subsection{對「服務該切多細」的實務意涵}
+
+本研究把服務粒度定義為兩個面向：切成幾個服務，以及邊界切在哪裡（第~\ref{sec:granularity} 節）。在開發人數固定時，實驗結果顯示第二個面向對跨團隊溝通量的影響比較大。只依服務數分組，2、3、6 個服務之間沒有差異（$p=0.522$）；服務數相同、只換邊界的配對反而出現較大的差距：G2 對 G2b（0.37 對 0.73，$p=0.039$）、G3 對 G3b（0.67 對 0.31，$p=0.051$）。這與理論計算的結果一致：同樣切成 3 個服務的 90 種切法中，$\ccross$ 可以從 8 變到 14（第 3 章）。
+
+兩組配對的差別都在座位 S 與訂單 O 是否同屬一個服務。鎖座與下單是 S0 與 S3c 兩個變更都會經過的呼叫鏈；把它們拆開，每次變更都要跨團隊通知。對架構師而言，這表示劃定服務邊界時，應先找出預期會一起變更的呼叫鏈並放在同一服務內；只決定服務數量或縮小公開介面，並不能減少跨團隊溝通。
+
+服務數的效果在團隊內溝通上比較清楚：團隊內溝通量隨每個服務的人數改變，每服務 1 人的 G6 沒有團隊內溝通，4 人共用服務的 G2c 最多。總溝通量是否隨切法改變，證據不一致（只看成功 run $p=0.014$，納入失敗 run $p=0.240$），因此本研究不能說「切法只是把溝通從一個頻道搬到另一個頻道」，也不能說某種切法的總量最低。
+
+\subsection{事前指標的預測力與侷限}
+
+三個寫程式前就能算出的指標中，只有 $\ccross$ 能預測跨團隊溝通量。服務數 $k$（$\rho=0.02$）與整套系統的靜態介面大小 $I(\pi)$（$\rho=-0.07$）都與跨團隊溝通量無關；這兩者都是描述整個系統的指標，$I(\pi)$ 的性質接近系統層級的耦合度量。$\ccross$ 則針對一次具體變更，沿依賴圖數出要通知幾個外部服務；在它會隨切法改變的 S0 與 S3c 中，$\rho=0.53$（$p=0.005$），第二個模型也得到相近的結果（$\rho=0.56$）。這表示在設計審查時，評估一種切法的溝通負擔需要先列出預期的變更，再看這些變更如何沿依賴圖擴散；只看系統的服務數或介面規模不夠。
+
+實測也顯示 $\ccross$ 的三項侷限：
+\begin{itemize}
+    \item \textbf{未宣告的變更}：S1a 中 G2c 的 $\ccross$ 較低，但實測沒有較少（$\rho=0$，$n=14$）。在未宣告的 API 破壞中，最先發現問題的人要先往回排查，溝通量可能取決於排查路徑，而不是依賴圖。這只是根據一個情境的推測。
+    \item \textbf{只能預測排序，不能換算成量}：$\rho$ 只檢驗排序。以原始 tokens 估計每多一個外部服務或多一位隊友增加多少溝通量時，信賴區間都包含 0，因此無法說跨團隊溝通一次相當於團隊內溝通幾次。
+    \item \textbf{非結構性的排查與開發者行為}：公式低估最多的是外部系統擅改格式的 S5（殘差中位數 $+6{,}992$ tokens）。質性分析顯示，代理人遇到找不到原因的錯誤時，常在可讀的範圍內反覆搜尋，而不去詢問其他團隊；這類消耗不在依賴圖的範圍內。
+\end{itemize}
+
+\subsection{與 Lercher et al. (2024) 訪談發現的對照}
+
+將模擬結果與 \citet{lercher2024} 的業界訪談對照，可區分為「成功重現」與「未能充分重現」兩部分：
+\begin{itemize}
+    \item \textbf{在模擬中重現的現象}：第一，外部系統不配合（S5）帶來最多未被公式預測到的排查溝通（殘差中位數為五情境最高），因為開發團隊必須在不透明的外部錯誤下找出由誰在內部吸收；第二，未事前宣告的型別變更（S1a）與消費者抗拒升級（S2）都觸發跨團隊溝通摩擦，S1a 甚至出現語意單位誤解（\texttt{S1a\_G3b\_full\_s2} 將票價誤改為「分」），S2 則是失敗最多的情境（8/18 成功）；第三，開發者面對不熟悉的跨團隊邊界時，傾向在本地搜尋摸索、不主動詢問相關團隊（第 4 類「原地打轉、不求助」佔 29 個失敗中的 15 個），這與實務上「不願啟動跨團隊協調或不知該問誰」的阻礙相呼應；第四，層級轉述在 6 個需要轉述的 run 中有 2 個完全沒有傳到下游，原因是負責轉述的 lead 收到請求後沒有轉達（第~\ref{sec:qual} 章）。
+    \item \textbf{未能充分重現或受設計限制的部分}：\citet{lercher2024} 描述的多層轉述逐步失真，本設計最多只有 1 層轉述、檢查清單只有 4 項，觀察到的主要是「沒有轉達」，而非內容逐層走樣；此外，\citet{lercher2024} 提到語意／行為變更難被工具察覺，本實驗只有 S3c 一個行為變更情境，無法與情境難度分開檢驗。
+\end{itemize}
+
+% ==================== 10. 效度威脅 ====================
+\section{效度威脅}\label{sec:validity}
+
+本章依建構效度、內部效度、外部效度與統計結論效度檢視本研究的限制，包含預先辨識之設計風險以及實驗過程中實際浮現之問題。重做實驗所需的模型、參數、提示、情境初始化、隨機性來源與程式位置，整理於附錄~\ref{app:repro}。
+
+\subsection{建構效度（Construct Validity）}
+\begin{itemize}
+    \item \textbf{token 數不等於真實溝通成本}：以溝通事件的 token 數衡量溝通成本，可能夾雜模型語言囉嗦程度而非純粹資訊量。本研究透過同步計算原始字元數與 gzip 壓縮位元組（壓縮率可濾除重複語句）加以緩解，三種尺度於 run 層級之相關皆達 $\rho \ge 0.913$，且各指標顯著與否在三種尺度下大致相同（附錄~\ref{app:robust}）。
+    \item \textbf{指標與情境設計的循環性}：$\ccross$ 由情境的變更內容算出，而情境也由研究者設計；若只有少數情境的 $\ccross$ 隨切法改變，預測力可能只是反映這些情境的設計。G2c 讓 S1a 的 $\ccross$ 也隨切法改變，但 S1a 的實測沒有跟著變（$\rho=0$），所以這個疑慮只部分排除：$\ccross$ 的預測力目前只在兩個已宣告的變更情境中成立。
+\end{itemize}
+
+\subsection{內部效度（Internal Validity）}
+\begin{itemize}
+    \item \textbf{平台工具的命名不一致}：\texttt{read\_contract} 接受服務群組名稱（如 \texttt{ES}），\texttt{send\_message} 則要求個別代理人代號（如 \texttt{E}）。失敗案例 \texttt{S1a\_G3\_full\_s3} 中，FE 已正確判斷問題在 ES 服務，卻連續 16 次以 \texttt{"ES"} 為收件人而失敗停滯；這類失敗的呼叫也未寫入事件紀錄。此不一致可能讓部分 run 的失敗來自平台介面，而非溝通本身。
+    \item \textbf{平台工具在試跑後調整}：\texttt{search} 工具、可讀取 \texttt{runtime.py} 等設定，是在試跑觀察到代理人因工具缺口卡住後才加入的。本文所有正式實驗都在同一版平台上執行，但工具設計仍受到試跑觀察的影響。
+    \item \textbf{變更類型與情境完全混淆}：5 個情境中，行為變更只有 S3c 一項，且 S3c 的內容難度與結構變更情境不同，因此無法單獨推論變更類型對預測誤差的影響。
+    \item \textbf{權重估計與轉述層數的限制}：5 個情境中只有 S0、S1a、S3c 的 $\ccross$、$\cintra$ 隨切法變化，且同一情境內兩者之和為常數，$\alpha$、$\beta$ 只能分開估計，信賴區間都包含 0。S3c 最多只有 1 層轉述（G3 與 G2b），無法觀察多層轉述的累積效果。
+    \item \textbf{G2c 的服務人數不平衡}：G2c 的兩個服務分別有 2 人與 4 人，其他切法每個服務人數相同。G2c 的團隊內溝通量最高，可能來自 4 人服務，而不是邊界位置本身。
+    \item \textbf{實驗分兩批執行}：G2b、G2c 的 30 次 run 與其他四種切法的 60 次分兩批執行，使用同一版平台、模型與參數，但不同時間的伺服器負載等條件無法完全相同。
+\end{itemize}
+
+\subsection{外部效度（External Validity）}
+\begin{itemize}
+    \item \textbf{LLM 代理人不等於真實人類團隊}：LLM 代理人沒有人類工程師的組織政治、記憶遺忘、疲勞或跨時區延遲，反而在特定情況下會出現人類罕見的工具迴圈或整檔覆寫刪毀既有程式（如第 7 類）。因此本研究結論僅能推論至「受資訊隔離結構約束下的溝通成本」，不能直接等同人類團隊的真實溝通工時。
+    \item \textbf{兩個模型與模型先驗知識}：主實驗使用 \texttt{ornith-1.5-35b-a3b}，第二個模型 Qwen3.8 Flash Next 只重跑了 4 種切法（第~\ref{sec:qwen} 節）。兩個模型在 $\ccross$ 與 $I(\pi)$ 的結果一致，但失敗型態不同（主模型多為停滯，Qwen 全為跑滿 30 輪），Qwen 的團隊內邊際溝通量也與主模型不同。「服務數不能預測跨團隊溝通量」只由主模型的 6 種切法支持。模型的指令遵循能力，以及訓練語料中對售票系統或 Conway 定律的先驗知識，都可能影響結果。
+    \item \textbf{單一領域與有限情境}：實測僅涵蓋單一模擬售票系統與 5 個情境，且因前端 FE 永遠獨立，後端對 FE 的跨團隊通知無法消弭；理論層雖已窮舉 203 種切法，仍不能直接宣稱該具體數值比例必然適用於其他複雜度與拓撲結構的軟體系統。
+\end{itemize}
+
+\subsection{統計結論效度與實驗者偏誤}
+\begin{itemize}
+    \item \textbf{低檢定力與未做多重比較校正}：每個「切法 $\times$ 情境」格僅重複 $N=3$（成功樣本更少，部分格如 G3／G3b 的 S2、S5 僅 $n=1$，G2c 的 S2 為 0），統計檢定力極低；同時文中所有假設與檢定之 $p$ 值皆未進行多重比較校正（如 Bonferroni 或 FDR），故顯著結果應視為探索性發現，而「不顯著」亦絕不等於「沒有差異」。六種切法的跨團隊整體檢定未達 0.05（$p=0.058$）；依五情境 $\ccross$ 合計的分組（$p=0.005$）是看過資料後才決定的。
+    \item \textbf{結果對尺度的敏感度}：附錄~\ref{app:robust} 以「減去或除以同情境中位數」的方式重做分析。該尺度下六種切法的跨團隊差異同樣不顯著，但 $\ccross$ 的情境內相關在 tokens 尺度降為 $\rho=0.36$（$p=0.063$），在 gzip 位元組尺度為 $\rho=0.53$（$p=0.005$）。$\ccross$ 的預測力在不同尺度下強弱不一。
+    \item \textbf{實驗者偏誤與隨機性}：情境與檢查測試係由研究者依 \citet{lercher2024} 改編設計，可能無意間偏向特定依賴路徑；雖已以理論層均勻工作量敏感度分析（$\rho=0.81$）檢查情境組合的影響，以固定隨機種子控制，LLM 在 temperature 0.7 下的隨機波動依然明顯。
+\end{itemize}
+
+% ==================== 11. 結論 ====================
+\section{結論}
+
+本研究結合設計期依賴圖分析與隔離式 LLM 多代理人模擬，以探索性研究設計檢視服務粒度對溝通量的影響。以下結果皆來自每格 $N=3$ 的實驗，$p$ 值未做多重比較校正。
+
+本研究的主要結論有三點：
+
+\begin{enumerate}
+    \item \textbf{服務數不能預測跨團隊溝通量。} 開發人數固定時，切成 2、3、6 個服務，跨團隊溝通量沒有系統性差異（服務數與跨團隊排名百分位 $\rho=0.02$, $p=0.86$；依服務數分組 $p=0.52$）。服務數相同、只換邊界的切法之間差距反而比較大：G2 對 G2b 為 0.37 對 0.73（$p=0.039$），G3 對 G3b 為 0.67 對 0.31（$p=0.051$）。
+    \item \textbf{靜態介面大小也不能預測。} 整套系統對外要公開的介面元素數 $I(\pi)$，性質接近系統層級的耦合度量，與跨團隊溝通量無關（$\rho=-0.07$, $p=0.60$）。
+    \item \textbf{針對單次變更、寫程式前就能從依賴圖算出的 $\ccross$ 能預測。} 在 $\ccross$ 隨切法改變的情境內，$\rho=0.53$（$p=0.005$），第二個模型的結果相近（$\rho=0.56$）。邊界條件是未宣告的 API 破壞（S1a）：$\ccross$ 改變但實測不變（$\rho=0$, $n=14$），本研究推測此時溝通量取決於排查路徑；樣本小，只能當推測。
+\end{enumerate}
+
+其他發現：團隊內溝通量隨每個服務的人數改變（每服務 1 人時為 0）；總溝通量是否隨切法改變，證據不一致（只看成功 run $p=0.014$，納入失敗 run $p=0.24$）；任務成功率在切法之間沒有差異（$p=0.44$）；每多通知一個外部服務或多協調一位隊友各增加多少溝通量，無法從目前資料估出。質性分析顯示，「該溝通卻不求助、在可讀範圍內原地打轉」與「覆寫時改壞自身既有流程」是任務停滯的主要原因。
+
+以上結果都屬探索性：每格只有 3 次重複，$p$ 值未做多重比較校正，六種切法的跨團隊整體檢定未達 0.05（$p=0.058$）。對設計實務而言，評估一種切法時應先列出預期的變更，再沿依賴圖計算每次變更要通知的外部服務，而不是只比較服務數量或介面規模。後續研究可以增加每格重複數、加入更多未宣告變更與行為變更的情境，並以更多種切法檢驗服務數與邊界位置的效果。
+
+% ==================== 12. 參考文獻 ====================
+\addcontentsline{toc}{section}{參考文獻}
+\bibliographystyle{apalike}
+\bibliography{refs_verified}
+
+% ==================== 13. 附錄 ====================
+\clearpage
+\appendix
+\section{符號與名詞對照表}
+
+表~\ref{tab:symbols} 彙整本研究理論模型與實測分析所使用之核心符號與操作定義。
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{理論模型與分析符號表}
+\label{tab:symbols}
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+符號／名詞 & 定義與白話說明 \\
+\midrule
+$B = \{M, E, S, O, P, N\}$ & 6 個可分組的售票業務區塊（會員、活動、座位、訂單、金流、通知），各固定 1 位工程師。 \\
+$\text{FE}, \text{GOV}$ & 固定位置節點：前端團隊 FE（永遠獨立成組）與外部電子發票平台 GOV（固定腳本）。 \\
+$X$ & 介面元素集合，包含操作（REST 端點與事件）及各 schema 相異欄位（共用型別只算一次），$|X|=56$。 \\
+$\text{own}(x)$ & 介面元素 $x$ 的擁有者（負責定義與修改它的區塊或 GOV）。 \\
+$U \subseteq (B \cup \{\text{FE}\}) \times X$ & 使用關係集合，表示某區塊透過操作呼叫或巢狀 schema 引用而依賴元素 $x$。 \\
+$\pi, \pi(b), k$ & 服務切法（將 $B$ 劃分為 $k$ 個服務的分割，6 區塊共 $B_6=203$ 種）；$\pi(b)$ 為區塊 $b$ 所屬服務。 \\
+$X_\pi, I(\pi)$ & 邊界元素集合（被其他服務使用的元素）與靜態介面資訊量 $I(\pi)=|X_\pi|$。 \\
+$\Delta(r)$ & 需求變更 $r$ 新增或修改的介面元素集合。 \\
+$\ccross(r, \pi)$ & 動態跨團隊成本：每個被改動元素需通知的「外部使用服務」數量加總。 \\
+$\cintra(r, \pi)$ & 動態團隊內成本：每個被改動元素需協調的「同服務隊友區塊」數量加總。 \\
+$\alpha, \beta$ & 跨團隊與團隊內單位資訊成本權重，由實測迴歸估計。 \\
+$H, \varepsilon^2, \rho$ & Kruskal--Wallis 檢定統計量、效果量 $H/(n-1)$ 與 Spearman 等級相關係數。 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{理論層各情境與切法數值表}
+
+表~\ref{tab:theory_cells} 列出理論層 9 組變更（包含模擬實驗使用的 S0、S1a、S2、S3c、S5）在六種實驗切法下的 $\ccross / \cintra$ 預測值。
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\caption{六種實驗切法在理論層各情境下的 $\ccross / \cintra$（標 $*$ 者為模擬實驗使用的情境）}
+\label{tab:theory_cells}
+\begin{tabular}{l l cccccc}
+\toprule
+情境 & 理論變更類型 & G2 & G2b & G2c & G3 & G3b & G6 \\
+\midrule
+S0* & structural & 1 / 1 & 2 / 0 & 1 / 1 & 2 / 0 & 1 / 1 & 2 / 0 \\
+S1a* & structural & 2 / 0 & 2 / 0 & 1 / 1 & 2 / 0 & 2 / 0 & 2 / 0 \\
+S1b & behavioral & 1 / 0 & 1 / 0 & 1 / 0 & 1 / 0 & 1 / 0 & 1 / 0 \\
+S2* & structural & 1 / 0 & 1 / 0 & 1 / 0 & 1 / 0 & 1 / 0 & 1 / 0 \\
+S3a & structural & 2 / 1 & 2 / 1 & 2 / 1 & 3 / 1 & 2 / 1 & 4 / 0 \\
+S3c* & behavioral & 0 / 1 & 1 / 0 & 0 / 1 & 1 / 0 & 0 / 1 & 1 / 0 \\
+S4b & structural & 2 / 0 & 2 / 0 & 1 / 1 & 2 / 0 & 2 / 0 & 2 / 0 \\
+S5* & structural & 1 / 0 & 1 / 0 & 1 / 0 & 1 / 0 & 1 / 0 & 1 / 0 \\
+S6 & structural & 1 / 0 & 0 / 1 & 1 / 0 & 1 / 0 & 1 / 0 & 1 / 0 \\
+\midrule
+9 情境合計 & — & 11 / 3 & 12 / 2 & 9 / 5 & 14 / 1 & 11 / 3 & 15 / 0 \\
+模擬 5 情境合計 & — & 5 / 2 & 7 / 0 & 4 / 3 & 7 / 0 & 5 / 2 & 7 / 0 \\
+\bottomrule
+\multicolumn{8}{l}{\footnotesize G2 \texttt{\{MEN\}\{SOP\}}、G2b \texttt{\{MES\}\{OPN\}}、G2c \texttt{\{MN\}\{ESOP\}}、G3 \texttt{\{MN\}\{ES\}\{OP\}}、G3b \texttt{\{MN\}\{EP\}\{SO\}}、G6 各區塊獨立。}
+\end{tabular}
+\end{table}
+
+\section{完整成功率與到成功輪數表}
+
+表~\ref{tab:appendix_rounds} 補充報告全部 30 個實驗格在 \texttt{success} 樣本下到達成功的輪數中位數，與正文表~\ref{tab:success_summary} 之成功率互補。
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{各「切法 $\times$ 情境」實驗格完成輪數中位數（僅計 \texttt{success} run；— 表示該格沒有成功 run）與整體成功率}
+\label{tab:appendix_rounds}
+\begin{tabular}{l ccccc c c}
+\toprule
+切法 & S0 輪數 & S1a 輪數 & S2 輪數 & S3c 輪數 & S5 輪數 & 全部 \texttt{success} 輪數中位數 & 成功率 \\
+\midrule
+G2 & 3 & 4 & 6 & 3 & 8 & 4 & 12/15 \\
+G2b & 8 & 4 & 8 & 3 & 6 & 5 & 9/15 \\
+G2c & 6 & 6 & — & 5 & 4 & 5 & 9/15 \\
+G3 & 12 & 4 & 9 & 4 & 13 & 4 & 9/15 \\
+G3b & 4 & 2 & 6 & 3 & 10 & 4 & 9/15 \\
+G6 & 4 & 3 & 5 & 2 & 3 & 3 & 13/15 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{穩健性檢查：中位數標準化與替代量測尺度}\label{app:robust}
+
+本附錄以兩種方式檢查正文結果：(1) 不用排名百分位，改用「除以同情境中位數」的標準化（相關分析則改為「減去同情境中位數」）；(2) 除 tokens 外，改用原始字元數與 \texttt{gzip} 壓縮位元組計算溝通量。三種尺度在 run 層級高度相關（全部 90 runs，跨團隊 tokens–字元 $\rho=0.999$、tokens–gzip $\rho=0.965$；團隊內 0.999 與 0.953；總量 0.998 與 0.913）。
+
+\paragraph{各切法的溝通量}
+表~\ref{tab:robust_kw} 列出中位數標準化後的 Kruskal--Wallis 檢定（success）。S3c 的跨團隊中位數為 0，比值無法定義，該情境所有 run 的跨團隊比值一律記為 0，因此這個尺度看不到 S3c 中切法之間的差異。結論與正文相同：跨團隊在三種尺度下都不顯著，團隊內都顯著，總量在只看成功 run 時顯著。
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\caption{中位數標準化後各切法溝通量之 Kruskal--Wallis 檢定（success，$n=61$）}
+\label{tab:robust_kw}
+\begin{tabular}{l l cccccc cc}
+\toprule
+指標 & 尺度 & G2 & G2b & G2c & G3 & G3b & G6 & $H$ & $p$ \\
+\midrule
+跨團隊 & tokens & 0.84 & 1.39 & 0.83 & 0.84 & 0.74 & 0.98 & 4.84 & 0.436 \\
+跨團隊 & 字元 & 0.87 & 1.30 & 0.83 & 0.74 & 0.72 & 0.98 & 4.68 & 0.457 \\
+跨團隊 & gzip & 0.59 & 1.20 & 0.90 & 1.37 & 0.55 & 0.91 & 5.75 & 0.331 \\
+團隊內 & tokens & 1.28 & 1.17 & 2.02 & 1.00 & 1.07 & 0.00 & 24.75 & $<$0.001 \\
+團隊內 & 字元 & 1.30 & 1.27 & 2.03 & 1.00 & 1.07 & 0.00 & 24.82 & $<$0.001 \\
+團隊內 & gzip & 1.30 & 1.71 & 1.64 & 1.08 & 0.92 & 0.00 & 27.81 & $<$0.001 \\
+總量 & tokens & 1.11 & 1.25 & 1.62 & 1.10 & 0.78 & 0.80 & 14.98 & 0.010 \\
+總量 & 字元 & 1.11 & 1.24 & 1.68 & 1.09 & 0.79 & 0.79 & 14.50 & 0.013 \\
+總量 & gzip & 1.00 & 1.43 & 1.72 & 1.18 & 0.69 & 0.77 & 13.34 & 0.020 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{$\ccross$ 的預測力}
+表~\ref{tab:robust_rho} 列出 $\ccross$ 與跨團隊溝通量的 Spearman $\rho$。「情境內」把 S0 與 S3c 每個 run 減去同情境中位數後合併計算。tokens 與字元尺度下情境內相關約 0.36（$p \approx 0.06$），gzip 尺度為 0.53（$p=0.005$），都不高於正文排名百分位的結果（$\rho=0.53$）。run 層級把五個情境的原始值放在一起，相關較高（$\rho \approx 0.6$），但這主要反映情境之間的難度差異，不能當作 $\ccross$ 的預測力。$I(\pi)$ 在三種尺度下都與跨團隊溝通量無關。
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\caption{$\ccross$ 與 $I(\pi)$ 和實測跨團隊溝通量（原始值或減去情境中位數）之 Spearman $\rho$}
+\label{tab:robust_rho}
+\begin{tabular}{l l c c c c}
+\toprule
+尺度 & 樣本 & run 層級 $\rho\ (n), p$ & 格中位數 $\rho\ (n), p$ & 情境內 $\rho\ (n), p$（S0＋S3c） & $I(\pi)\ \rho, p$ \\
+\midrule
+tokens & success & 0.61 (61), $<$0.001 & 0.50 (29), 0.006 & 0.36 (27), 0.063 & $-0.05$, 0.675 \\
+tokens & 全部 & 0.58 (90), $<$0.001 & 0.60 (30), $<$0.001 & 0.32 (36), 0.061 & 0.10, 0.346 \\
+字元 & success & 0.61 (61), $<$0.001 & 0.49 (29), 0.007 & 0.36 (27), 0.068 & $-0.05$, 0.710 \\
+字元 & 全部 & 0.58 (90), $<$0.001 & 0.59 (30), $<$0.001 & 0.31 (36), 0.068 & 0.09, 0.374 \\
+gzip & success & 0.62 (61), $<$0.001 & 0.53 (29), 0.003 & 0.53 (27), 0.005 & 0.01, 0.969 \\
+gzip & 全部 & 0.61 (90), $<$0.001 & 0.67 (30), $<$0.001 & 0.41 (36), 0.013 & 0.16, 0.125 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.76\textwidth]{mvp_supp/rq1_box_tokens.png}
+\vspace{0.2cm}
+\includegraphics[width=0.76\textwidth]{mvp_supp/rq1_box_chars.png}
+\vspace{0.2cm}
+\includegraphics[width=0.76\textwidth]{mvp_supp/rq1_box_gz_bytes.png}
+\caption{三種量測尺度的原始溝通量分布：由上而下為 tokens、原始字元數、\texttt{gzip} 壓縮位元組（箱形為 success，圓點為 success、叉號為失敗 run）。}
+\label{fig:rq1_box_all}
+\end{figure}
+
+
+\section{可再現性：模型、提示、情境與程式}\label{app:repro}
+
+本附錄列出重做實驗所需的資訊。內容取自程式碼與設定檔；表~\ref{tab:repro_tools}、表~\ref{tab:spec_s0}、系統提示範例與規格節錄都由 \texttt{scripts/spec\_example.py} 從實驗平台的程式直接產生，沒有手抄，重跑會得到相同結果。
+
+\subsection{模型與參數}
+
+兩個模型使用同一版平台程式，只透過環境變數 \texttt{LLM\_MODEL} 切換。參數見表~\ref{tab:repro_model}，設定位於 \texttt{src/\allowbreak confinium/\allowbreak harness/\allowbreak llm.py}（\texttt{LLMConfig}、\texttt{LLM.chat}）與 \texttt{engine.py}。每個 run 的 \texttt{result.json} 都記錄了實際使用的模型名稱、temperature 與 thinking 設定。
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{模型與生成參數}
+\label{tab:repro_model}
+\begin{tabularx}{\textwidth}{l X X}
+\toprule
+項目 & 主模型 & 第二個模型 \\
+\midrule
+模型 & ornith-1.5-35b-a3b & Qwen3.8 Flash Next（\texttt{qwen3.8-flash-next}） \\
+用於 & 6 種切法 $\times$ 5 情境 $\times$ 3 seed（90 次）與消融 18 次 & G2、G3、G3b、G6 $\times$ 5 情境 $\times$ 3 seed（60 次） \\
+部署 & \multicolumn{2}{X}{部署於自有伺服器，透過 OpenAI 相容的 chat completions 介面呼叫，以 function calling 提供工具（\texttt{tool\_choice=auto}）} \\
+temperature & \multicolumn{2}{l}{0.7} \\
+單次輸出上限 & \multicolumn{2}{l}{\texttt{max\_tokens} = 3000} \\
+thinking 模式 & \multicolumn{2}{l}{關閉（\texttt{chat\_template\_kwargs.enable\_thinking=false}）} \\
+seed & \multicolumn{2}{X}{實驗 seed 為 1、2、3；每次模型呼叫傳給伺服器的 seed 為 $\text{seed}\times1000+\text{輪數}$，同一輪內的呼叫用同一個值} \\
+失敗重試 & \multicolumn{2}{X}{伺服器回 5xx、429 或連線錯誤時，以相同請求重送，最多等 1800 秒；其他錯誤直接中止該 run} \\
+溝通量尺度 & \multicolumn{2}{X}{\texttt{tiktoken} 的 \texttt{o200k\_base} 編碼器，與模型自己的 tokenizer 無關，兩個模型用同一把尺} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{提示}
+
+每位代理人的系統提示由 \texttt{engine.py} 的 \texttt{\_system\_prompt} 依切法、情境與消融開關組出，分為四段：
+\begin{enumerate}
+    \item \textbf{角色}：負責哪個區塊（或前端），系統以 Python（Pydantic、FastAPI）寫成，每個區塊一位工程師。
+    \item \textbf{組織}：列出每個服務與成員，標出自己的團隊。服務名稱是區塊字母依字母序相連（例如 G2 的 \{MEN\} 寫成 \texttt{EMN}），代理人呼叫 \texttt{read\_contract} 時也用這個名稱。
+    \item \textbf{規則}：可修改與可閱讀的檔案；看不到其他服務的程式，只能讀公開規格或在跨團隊頻道溝通；兩個頻道的用途；改了對外介面要呼叫 \texttt{publish\_contract}；每回合最多 8 個動作，做完或在等別人時呼叫 \texttt{done}；改完要跑 \texttt{run\_tests}；區塊之間不能互相 import，只能經由傳輸層的 \texttt{call}／\texttt{publish}；溝通要具體精簡。規則條目依條件增減後重新編號：S3c 加上「跨團隊頻道只限各服務 lead」並說明自己是否為 lead；單人服務加上「沒有團隊頻道可用」；三種消融分別改寫隔離、合約與提問的規則。
+    \item \textbf{處境}：只有 S2 的 FE 有這一段（「現有功能能跑就不改」的抗拒設定）。
+\end{enumerate}
+情境的需求單或使用者回報在第 1 輪以使用者訊息送達發起者；之後每輪的使用者訊息是「【第 $r$ 輪】你收到：」加上新訊息（標明頻道、寄件者、收件者、訊息種類與送出輪數），沒有新訊息時為「沒有新訊息，繼續你的工作」。代理人只回文字、沒有呼叫工具時，平台會提示一次「要行動請直接呼叫工具」。為控制 context 長度，最近 14 則訊息保留全文，更早而超過 400 字元的工具輸出改成一行「已省略」摘要；所有條件都套用同一規則。代理人可用的工具列於表~\ref{tab:repro_tools}，以下是 S0、G3 下座位工程師 S 實際收到的系統提示與第 1 輪訊息（全文）。各情境的需求單原文見 \texttt{src/confinium/harness/scenarios.py}。
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{代理人可用的工具（說明為提供給模型的原文）}
+\label{tab:repro_tools}
+\input{../results/spec_example/tools_table.tex}
+\end{table}
+
+\input{../results/spec_example/prompt_s0_G3_S.tex}
+
+\subsection{情境初始化}
+
+每個 run 依下列步驟開始（\texttt{workspace.py}、\texttt{scenarios.py}）：
+\begin{enumerate}
+    \item 把 \texttt{src/confinium/} 下的 \texttt{domain}、\texttt{theory}、\texttt{system} 複製到該 run 自己的工作目錄，所有 run 都從同一份基準程式開始。
+    \item 依切法為每個服務產生初始公開規格（OpenAPI 與 AsyncAPI）。
+    \item 執行情境的初始化：S1a 把 E 的 \texttt{models.py} 中 \texttt{price: int} 改為 \texttt{price: str}、\texttt{logic.py} 的三個票價改為 \texttt{"3800.00"} 這類字串，並重新產生規格（所以規格上看得到型別變成字串）；S5 讓外部發票平台以新格式回應（設定環境變數 \texttt{GOV\_FORMAT=v2}）；S0、S2、S3c 不改程式。
+    \item 把需求單放進發起者的信箱，於第 1 輪送達：S0 與 S3c 給 S，S2 給 O，S1a 與 S5 是客服轉來的使用者回報，給 FE。
+\end{enumerate}
+隱藏測試在子行程中執行，代理人看不到：S0 用 \texttt{checks/hidden\_s0.py}（S 所在服務的主機溫度設為 57.3，其他服務 40.0，所以由 O 或 FE 自己讀溫度會被抓出），S1a 與 S5 用 \texttt{hidden\_regression.py}，S2 用 \texttt{hidden\_s2.py}，S3c 用 \texttt{hidden\_s3c.py}。
+
+\subsection{隨機性來源}
+
+平台本身沒有隨機成分：代理人喚醒順序固定、訊息一律延後一輪送達、座位與票價資料固定、隱藏測試固定，系統程式中沒有亂數。唯一的隨機來源是模型取樣（temperature 0.7）。seed 會傳給模型伺服器，但批次執行時同一台伺服器同時處理多個 run 的請求（預設 4 個 run 平行），伺服器端的批次組合與浮點運算順序可能不同，所以同一個 seed 不保證得到逐字相同的輸出。因此本研究把同一格的 3 個 seed 視為 3 次獨立抽樣，而不是可逐字重播的紀錄；每個 run 的完整對話都另外保存，可以直接檢查。
+
+\subsection{程式與資料}
+
+本研究的程式與資料公開如下（MIT 授權）：
+\begin{itemize}
+    \item 程式、彙總資料、統計結果與本文原始檔：\\ \url{https://github.com/Xialai-Kulimi/service-granularity-llm-sim}
+    \item 所有 run 的原始紀錄（事件紀錄、逐字稿與最終工作區），壓縮成 \texttt{runs.tar.gz}：\\ \url{https://github.com/Xialai-Kulimi/service-granularity-llm-sim/releases/tag/v1.0}
+\end{itemize}
+表~\ref{tab:repro_files} 列出各項內容在 repo 中的位置。Python 版本為 3.12 以上，依賴套件鎖定在 \texttt{uv.lock}。呼叫模型所需的端點與金鑰放在不納入版本控制的 \texttt{.env}（\texttt{LLM\_BASE\_URL}、\texttt{LLM\_API\_KEY}、\texttt{LLM\_MODEL}）。主實驗、補做的 G2b 與 G2c，以及第二個模型的重跑，都使用同一版平台程式；補做時只在 \texttt{NAMED} 增加兩種切法。
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{程式與資料位置}
+\label{tab:repro_files}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{6.4cm} X}
+\toprule
+位置 & 內容 \\
+\midrule
+\texttt{src/confinium/domain/spec.py} & 領域規格：區塊、schema、操作與使用關係（理論層與實作共用） \\
+\texttt{src/confinium/theory/} & $I(\pi)$、$\ccross$、$\cintra$ 的計算；六種切法 \texttt{NAMED} 與各情境的變更元素 \texttt{CHANGES} \\
+\texttt{src/confinium/system/} & 售票系統各區塊、傳輸層 \texttt{runtime.py}、服務組裝 \texttt{service.py}、規格產生 \texttt{contracts.py} \\
+\texttt{src/confinium/harness/} & 代理人平台：回合迴圈與提示 \texttt{engine.py}、模型呼叫 \texttt{llm.py}、情境 \texttt{scenarios.py}、工作區與權限 \texttt{workspace.py}、隱藏測試 \texttt{checks/} \\
+\texttt{tests/test\_harness.py} & 平台的單元測試 \\
+\texttt{runs\_v2/}、\texttt{runs\_supp/}、\texttt{runs\_qwen38/}（解壓 \texttt{runs.tar.gz} 後得到，每個 run 一個目錄） & 原始紀錄：\texttt{events.jsonl}（所有工具呼叫與訊息）、\texttt{transcripts.json}（完整對話）、\texttt{result.json}（終止狀態與參數）、\texttt{ws/}（結束時的程式）。體積大，未納入版本控制 \\
+\texttt{results/runs\_summary\_v2.csv} & 主模型、G2／G3／G3b／G6 的 60 次 run 與 18 次消融，一列一個 run \\
+\texttt{results/runs\_summary\_supp.csv} & 主模型、G2b／G2c 的 30 次 run \\
+\texttt{results/runs\_summary\_qwen38.csv} & 第二個模型的 run \\
+\texttt{results/mvp\_supp/}、\texttt{results/ablation\_v2/} & 正文的統計結果與圖 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+重做的指令如下。理論層、例子與統計分析不需要模型；只重做統計分析時，先下載並解壓原始紀錄即可，不必重跑實驗。
+{\footnotesize
+\begin{verbatim}
+git clone https://github.com/Xialai-Kulimi/service-granularity-llm-sim.git
+cd service-granularity-llm-sim
+uv sync
+curl -L -O https://github.com/Xialai-Kulimi/service-granularity-llm-sim/releases/download/v1.0/runs.tar.gz
+tar -xzf runs.tar.gz                                  # 原始紀錄
+uv run python scripts/theory_report.py                       # 理論層：203 種切法
+uv run python -m confinium.harness.run --config G2 --scenario S0 --seed 1   # 單一 run
+uv run python scripts/batch.py --plan mvp --out runs_v2      # G2、G3、G3b、G6
+uv run python scripts/batch.py --plan supp --out runs_supp   # G2b、G2c
+uv run python scripts/batch.py --plan ablation --out runs_v2 # 消融
+uv run python scripts/summarize_runs.py runs_v2 results/runs_summary_v2.csv
+uv run python scripts/summarize_runs.py runs_supp results/runs_summary_supp.csv
+uv run python scripts/analyze_mvp.py results/runs_summary_v2.csv runs_v2 \
+    --supp results/runs_summary_supp.csv runs_supp --out results/mvp_supp
+uv run python scripts/rank_analysis.py
+uv run python scripts/predictor_fig.py
+uv run python scripts/analyze_ablation.py results/runs_summary_v2.csv --out results/ablation_v2
+uv run python scripts/spec_example.py                        # 本附錄的表與節錄
+\end{verbatim}
+}
+
+\subsection{例子：情境 S0 在六種切法下的公開規格}
+
+代理人讀到的公開規格，是 \texttt{contracts.py} 依切法從同一份程式自動產生的 OpenAPI 與 AsyncAPI 文件。一個服務只公開被其他服務或前端使用的 REST 操作（\texttt{service.py} 的 \texttt{exposed\_rest\_ops}），以及有其他服務訂閱的事件；同服務內部的呼叫不出現在規格上。所以六種切法的程式完全相同，差別只在哪些操作跨過了服務邊界。
+
+S0 要在 \texttt{SeatLock}（S 擁有，O 使用）與 \texttt{Order}（O 擁有，FE 使用）各加一個 \texttt{server\_temp} 欄位。表~\ref{tab:spec_s0} 列出基準狀態下各服務的公開規格，以及 S0 要改的 schema 出現在哪個服務的規格上。「規格 tokens」是代理人對該服務呼叫一次 \texttt{read\_contract} 拿到的全文（OpenAPI 與 AsyncAPI）以 \texttt{o200k\_base} 計算的 token 數，也就是讀一次該服務規格計入跨團隊溝通量的大小。
+
+{\footnotesize
+\input{../results/spec_example/spec_s0_table.tex}
+}
+
+從表中可以看出：
+\begin{itemize}
+    \item FE 永遠獨立，所以 \texttt{Order} 在六種切法下都在某個服務的公開規格上。
+    \item \texttt{SeatLock} 只在 S 與 O 分屬不同服務時才公開（G2b 的 MES、G3 的 ES、G6 的 S）。這三種切法的 S0 要改兩份公開規格，$\ccross=2$；G2、G2c、G3b 中 S 與 O 同服務，\texttt{s.lock\_seats} 不在任何公開規格上，\texttt{SeatLock} 的變更只需團隊內協調，$\ccross=1$、$\cintra=1$。
+    \item 服務數相同時，公開規格可以很不一樣。G3 與 G3b 都是 3 個服務、每服務 2 人：G3 的 ES 公開了鎖座與釋放座位，G3b 的 SO 不公開，改由 EP 公開付款操作與付款完成事件。G3b 整套系統的介面元素較多（$I(\pi)=51$，G3 為 44，表~\ref{tab:configs}），但 S0 的 $\ccross$ 較低；這個例子說明兩個指標為什麼會把切法排成不同的順序。
+\end{itemize}
+
+以下節錄 G3 中 ES 服務公開規格裡 S0 會改到的部分：\texttt{s.lock\_seats} 操作與它回傳的 \texttt{SeatLock}（節錄時省略了 422 回應、\texttt{tags}、\texttt{operationId} 與各欄位的 \texttt{title}）。在 G3 中，S 加上 \texttt{server\_temp} 並發布新規格後，O 要讀這份規格或收到 S 的通知才知道欄位已存在；在 G3b 中這一段不在任何公開規格上，S 與 O 在團隊內就能處理。
+\input{../results/spec_example/spec_s0_excerpt.tex}
+
+\end{document}

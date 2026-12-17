@@ -1,0 +1,63 @@
+{\footnotesize
+\begin{verbatim}
+{
+ "paths": {
+  "/ops/s.lock_seats": {
+   "post": {
+    "summary": "s.lock_seats",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/LockSeatsRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SeatLock"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "schemas": {
+   "SeatLock": {
+    "properties": {
+     "lock_id": {
+      "type": "string"
+     },
+     "lock_expires_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "seat_ids": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object",
+    "required": [
+     "lock_id",
+     "lock_expires_at",
+     "seat_ids"
+    ],
+    "title": "SeatLock"
+   }
+  }
+ }
+}
+\end{verbatim}
+}

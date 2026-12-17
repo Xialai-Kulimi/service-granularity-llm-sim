@@ -1,0 +1,33 @@
+\begin{longtable}{l l >{\raggedright\arraybackslash}p{5.2cm} >{\raggedright\arraybackslash}p{3.0cm} r l}
+\caption{情境 S0 在六種切法下各服務的公開規格（由 \texttt{scripts/spec\_example.py} 產生；切法後括號為 S0 的 $\ccross$／$\cintra$，服務後括號為程式內名稱）}\label{tab:spec_s0}\\
+\toprule
+切法 & 服務 & 公開 REST 操作 & 公開事件 & tokens & S0 要改 \\
+\midrule\endfirsthead
+\toprule
+切法 & 服務 & 公開 REST 操作 & 公開事件 & tokens & S0 要改 \\
+\midrule\endhead
+\bottomrule\endfoot
+G2（1／1） & \texttt{MEN（EMN）} & \texttt{m.login}、\texttt{m.get\_profile}、\texttt{e.list\_events}、\texttt{e.get\_event}、\texttt{e.get\_venue\_layout}、\texttt{n.list\_notifications} & （無） & 3,266 & — \\
+ & \texttt{SOP（OPS）} & \texttt{s.get\_seat\_map}、\texttt{o.create\_order}、\texttt{o.get\_order} & \texttt{o.order\_created}、\texttt{o.order\_paid} & 2,185 & \texttt{Order} \\
+\midrule
+G2b（2／0） & \texttt{MES（EMS）} & \texttt{m.login}、\texttt{m.get\_profile}、\texttt{e.list\_events}、\texttt{e.get\_event}、\texttt{s.get\_seat\_map}、\texttt{s.lock\_seats}、\texttt{s.release\_seats} & （無） & 3,874 & \texttt{SeatLock} \\
+ & \texttt{OPN（NOP）} & \texttt{o.create\_order}、\texttt{o.get\_order}、\texttt{n.list\_notifications} & （無） & 1,827 & \texttt{Order} \\
+\midrule
+G2c（1／1） & \texttt{MN} & \texttt{m.login}、\texttt{m.get\_profile}、\texttt{n.list\_notifications} & （無） & 1,870 & — \\
+ & \texttt{ESOP（EOPS）} & \texttt{e.list\_events}、\texttt{e.get\_event}、\texttt{s.get\_seat\_map}、\texttt{o.create\_order}、\texttt{o.get\_order} & \texttt{o.order\_created}、\texttt{o.order\_paid} & 3,159 & \texttt{Order} \\
+\midrule
+G3（2／0） & \texttt{MN} & \texttt{m.login}、\texttt{m.get\_profile}、\texttt{n.list\_notifications} & （無） & 1,870 & — \\
+ & \texttt{ES} & \texttt{e.list\_events}、\texttt{e.get\_event}、\texttt{s.get\_seat\_map}、\texttt{s.lock\_seats}、\texttt{s.release\_seats} & （無） & 2,993 & \texttt{SeatLock} \\
+ & \texttt{OP} & \texttt{o.create\_order}、\texttt{o.get\_order} & \texttt{o.order\_created}、\texttt{o.order\_paid} & 1,618 & \texttt{Order} \\
+\midrule
+G3b（1／1） & \texttt{MN} & \texttt{m.login}、\texttt{m.get\_profile}、\texttt{n.list\_notifications} & （無） & 1,870 & — \\
+ & \texttt{EP} & \texttt{e.list\_events}、\texttt{e.get\_event}、\texttt{e.get\_venue\_layout}、\texttt{p.charge}、\texttt{p.refund} & \texttt{p.payment\_completed} & 2,799 & — \\
+ & \texttt{SO（OS）} & \texttt{s.get\_seat\_map}、\texttt{o.create\_order}、\texttt{o.get\_order} & \texttt{o.order\_created}、\texttt{o.order\_paid} & 2,185 & \texttt{Order} \\
+\midrule
+G6（2／0） & \texttt{M} & \texttt{m.login}、\texttt{m.get\_profile} & （無） & 1,427 & — \\
+ & \texttt{E} & \texttt{e.list\_events}、\texttt{e.get\_event}、\texttt{e.get\_venue\_layout} & （無） & 1,938 & — \\
+ & \texttt{S} & \texttt{s.get\_seat\_map}、\texttt{s.lock\_seats}、\texttt{s.release\_seats} & （無） & 2,023 & \texttt{SeatLock} \\
+ & \texttt{O} & \texttt{o.create\_order}、\texttt{o.get\_order} & \texttt{o.order\_created}、\texttt{o.order\_paid} & 1,618 & \texttt{Order} \\
+ & \texttt{P} & \texttt{p.charge}、\texttt{p.refund} & \texttt{p.payment\_completed} & 1,407 & — \\
+ & \texttt{N} & \texttt{n.list\_notifications} & （無） & 989 & — \\
+\end{longtable}
