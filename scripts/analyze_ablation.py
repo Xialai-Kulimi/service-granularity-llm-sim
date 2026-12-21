@@ -29,7 +29,7 @@ import analyze_mvp as A  # noqa: E402
 
 OUT = A.REPO_ROOT / "results" / "ablation"
 CONDS = ["full", "no_contracts", "no_questions", "no_isolation"]
-COND_ZH = {"full": "完整（MVP）", "no_contracts": "無合約", "no_questions": "不能提問", "no_isolation": "無隔離"}
+COND_ZH = {"full": "完整版", "no_contracts": "無規格", "no_questions": "不能提問", "no_isolation": "無隔離"}
 
 
 def load(csv_path: Path) -> pd.DataFrame:
