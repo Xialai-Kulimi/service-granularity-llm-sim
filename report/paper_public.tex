@@ -1510,4 +1510,28 @@ S0 要在 \texttt{SeatLock}（S 擁有，O 使用）與 \texttt{Order}（O 擁�
 以下節錄 G3 中 ES 服務公開規格裡 S0 會改到的部分：\texttt{s.lock\_seats} 操作與它回傳的 \texttt{SeatLock}（節錄時省略了 422 回應、\texttt{tags}、\texttt{operationId} 與各欄位的 \texttt{title}）。在 G3 中，S 加上 \texttt{server\_temp} 並發布新規格後，O 要讀這份規格或收到 S 的通知才知道欄位已存在；在 G3b 中這一段不在任何公開規格上，S 與 O 在團隊內就能處理。
 \input{../results/spec_example/spec_s0_excerpt.tex}
 
+\clearpage
+\section*{AI 使用揭露書}
+\addcontentsline{toc}{section}{AI 使用揭露書}
+
+本研究的研究問題、實驗設計與結論由研究者負責；生成式 AI 工具用於協助程式實作、資料整理與文字撰寫，所有產出都經研究者審閱後才決定是否採用。使用的工具為 Anthropic 的 Claude（含 Claude Code）與 Google 的 Gemini（透過 Antigravity）。各部分的分工如下。
+
+\paragraph{研究者負責的部分}
+\begin{itemize}
+    \item 研究主題、兩個研究問題、理論指標與實驗架構（固定程式碼、只切換服務邊界）的構想。
+    \item 實驗設計的決定與調整，包括選定情境與切法，以及依課堂回饋決定補做 G2b、G2c 兩種切法。
+    \item 結果的解讀與論文的論述方向，包括服務粒度的定義、研究定位與用語。
+    \item G2、G3、G3b、G6 共 17 個失敗 run 的質性編碼（第~\ref{sec:qual} 章）。
+    \item 全文通讀校對，以及審閱 AI 產出的程式、分析與文字，決定採用、修改或捨棄。
+\end{itemize}
+
+\paragraph{使用 AI 協助的部分}
+\begin{itemize}
+    \item \textbf{程式實作}：多代理人模擬平台、理論指標計算與統計分析腳本，依研究者的設計，以 Claude Code 協助撰寫、測試與除錯。
+    \item \textbf{研究對象}：模擬中的 7 位工程師由大型語言模型扮演（\texttt{ornith-1.5-35b-a3b} 與 Qwen3.8 Flash Next），這是研究方法本身，見第~\ref{sec:design} 章。
+    \item \textbf{質性初步編碼}：G2b、G2c 的 12 個失敗 run 先由 LLM 依同一套類別初步編碼，研究者再對照事件紀錄抽查（第~\ref{sec:qual} 章）。
+    \item \textbf{文獻搜尋與查證}：研究者指出需要文獻支持的地方（例如介面指標、研究對象與方法上的補充）後，以 Gemini 協助搜尋候選文獻與原文引句，再以 Claude Code 對照全文與 DOI、Crossref 等書目資料核對；最後採用哪些文獻由研究者決定。
+    \item \textbf{文字撰寫與校對}：第 4 至 10 章與附錄 E 依研究者提供的架構、分析結果與修改意見，以 Claude Code 協助撰寫與改寫；全文由研究者通讀校對，數字與交叉引用的核對另以 Claude 協助。
+\end{itemize}
+
 \end{document}
